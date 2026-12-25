@@ -66,8 +66,10 @@ def tidy(l,tol):
 out['street']=[[c,n,*map(lambda x:flat(x.coords),tidy(l,.8))] for (c,n),l in sorted(road.items()) if tidy(l,.8)]
 out['tram']=[flat(x.coords) for x in tidy(out['tram'],1)]
 c=linemerge(coast);c=max(lines(c),key=lambda x:x.length);print('coast',c.length,c.coords[0],c.coords[-1],frame.bounds)
-parts=polys(split(frame,c)) if c.crosses(frame) else [];parts=[p for p in split(frame,c).geoms];sea=max(parts,key=lambda p:p.centroid.x-1e9*(p.area<1e5));print([round(p.area) for p in parts],sea.area)
-out['sea']=ring(sea.simplify(2))
+# beyond the data the coast is only sketched, so the sea has no visible edge
+far=box(-12000,-12000,30000,18000);c=LineString([(-13000,-5200),(-5000,-1500),*c.coords,(7600,10000),(9500,19000)])
+sea=max(split(far,c).geoms,key=lambda p:p.centroid.x);print('sea',sea.area)
+out['sea']=ring(Polygon(sea.exterior).simplify(2))
 out.update(origin=[W,S],step=[.5/K[0],.5/K[1]])
 s=json.dumps(out,separators=(',',':'),ensure_ascii=False);open('base.json','w').write(s)
 import gzip;print(len(s),len(gzip.compress(s.encode())),{k:len(v) for k,v in out.items()})
