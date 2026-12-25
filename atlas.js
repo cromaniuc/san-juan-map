@@ -10,6 +10,11 @@ const floors=b=>b.h?b.h+(b.h===1?T(' floor',' planta'):T(' floors',' plantas')):
 const gps=b=>'https://www.google.com/maps/search/?api=1&query='+b.gps.join(',')
 const cat=b=>'https://www1.sedecatastro.gob.es/CYCBienInmueble/OVCListaBienes.aspx?rc1='+b.id.slice(0,7)+'&rc2='+b.id.slice(7)
 
+// Official figures from area.js. Energy: [most common class, homes with it, homes certified, 1 if one certificate covers the building]
+const GRADE={A:'#00a651',B:'#4cb848',C:'#bcd42a',D:'#f5dc26',E:'#fdb515',F:'#f0712c',G:'#dd2a30'},city=official.city
+const num=n=>String(n).replace('.',ES?',':'.'),euro=n=>{const t=String(n).replace(/\B(?=(\d{3})+$)/g,ES?'.':',');return ES?t+' €':'€'+t},perM=n=>ES?num(n)+' €/m²':'€'+n+'/m²'
+const share=b=>{const [g,n,all,whole]=b.energy;return whole&&b.n!==1?T('whole-building certificate','certificado del edificio completo'):all===1?T('1 home certified','1 vivienda certificada'):T(n+' of '+all+' certified homes',n+' de '+all+' viviendas certificadas')}
+
 // buildings.js uses local metres. This converts them to longitude/latitude (max. error about 0.2 m).
 const A=[1.1436800769e-5,3.1956480676e-7,-.44768161529942],B=[-2.5160772247e-7,9.0032569878e-6,38.361420061749584]
 const ll=([x,y])=>[A[0]*x+A[1]*y+A[2],B[0]*x+B[1]*y+B[2]]
@@ -22,7 +27,7 @@ D.sort(byName)
 const lotPools=new Map
 for(const p of osm.pools){const l=db.lots.findIndex(l=>inside(xy(p),l));if(l>=0)lotPools.set(l,(lotPools.get(l)||0)+1)}
 D.forEach((b,i)=>{
-  b.i=i;b.at=[b.gps[1],b.gps[0]];b.sea=distances[b.id]
+  b.i=i;b.at=[b.gps[1],b.gps[0]];b.sea=distances[b.id];b.energy=official.energy[b.id];b.g=b.energy?'ABCDEFG'.indexOf(b.energy[0])+1:0;[b.income,b.rent]=official.zones[official.zone[b.id]]
   const v=b.parts.flatMap(p=>p[1]).map(ll),xs=v.map(p=>p[0]),ys=v.map(p=>p[1])
   b.box=[[Math.min(...xs),Math.min(...ys)],[Math.max(...xs),Math.max(...ys)]]
   b.words=b.addr.map(a=>norm(a).split(' '))
@@ -34,12 +39,13 @@ D.forEach((b,i)=>{
 const MODES={
   year:{title:T('Year built','Año'),key:'y',label:years,stops:[['1991–99','#7789ac'],['2000–09','#0b9886',2000],['2010–19','#da8f30',2010],['2020+','#ce5351',2020]]},
   beach:{title:T('To the beach','A la playa'),key:'d',label:b=>metres(b.sea),stops:[['< 400 m','#0a5f94'],['400–800 m','#2b9ac0',400],[T('800 m–1.4 km','800 m–1,4 km'),'#86c5bd',800],[T('1.4 km +','1,4 km +'),'#d3b27c',1400]]},
-  floors:{title:T('Floors','Plantas'),key:'f',label:b=>b.h||'?',stops:[['1–3','#93abc4'],['4–7','#5a78b8',4],['8+','#43378f',8]]}
+  floors:{title:T('Floors','Plantas'),key:'f',label:b=>b.h||'?',stops:[['1–3','#93abc4'],['4–7','#5a78b8',4],['8+','#43378f',8]]},
+  energy:{title:T('Energy class','Clase energética'),key:'g',label:b=>b.g?b.energy[0]:'–',stops:[[T('No data','Sin datos'),'#b9c6c4'],...Object.entries(GRADE).map(([l,c],i)=>[l,c,i+1])]}
 }
 let mode='year',items=D.slice(),sel=null,flat=false,map=null,ready=false
-const value=b=>({y:b.y,d:b.sea,f:b.h})[MODES[mode].key]
+const value=b=>({y:b.y,d:b.sea,f:b.h,g:b.g})[MODES[mode].key]
 const tone=b=>MODES[mode].stops.reduce((c,s)=>s[2]===undefined||value(b)>=s[2]?s[1]:c,'')
-const paint=()=>['case',['boolean',['feature-state','sel'],false],'#ff9426',['boolean',['feature-state','off'],false],'#dfe7e4',['step',['get',MODES[mode].key],...MODES[mode].stops.flatMap(s=>s[2]===undefined?[s[1]]:[s[2],s[1]])]]
+const paint=()=>['case',['boolean',['feature-state','sel'],false],mode==='energy'?'#123f5c':'#ff9426',['boolean',['feature-state','off'],false],'#dfe7e4',['step',['get',MODES[mode].key],...MODES[mode].stops.flatMap(s=>s[2]===undefined?[s[1]]:[s[2],s[1]])]]
 
 const fc=features=>({type:'FeatureCollection',features}),feat=(type,coordinates,properties={})=>({type:'Feature',properties,geometry:{type,coordinates}})
 const labels=()=>fc(D.map(b=>feat('Point',ll(b.c),{i:b.i,n:-b.n,t:String(MODES[mode].label(b))})))
@@ -66,7 +72,7 @@ function start(){
     src('area',feat('Polygon',[area]))
     src('mask',feat('Polygon',[[[-.7,38.2],[-.2,38.2],[-.2,38.6],[-.7,38.6],[-.7,38.2]],area]))
     src('lots',fc(db.lots.map(l=>feat('Polygon',[ring(l)]))),{tolerance:.2})
-    src('blocks',fc(D.flatMap(b=>b.parts.map(([h,p])=>feat('Polygon',[ring(p)],{i:b.i,h:Math.max(1,h)*3.1,y:b.y,d:b.sea,f:b.h})))),{promoteId:'i',tolerance:.15,maxzoom:16})
+    src('blocks',fc(D.flatMap(b=>b.parts.map(([h,p])=>feat('Polygon',[ring(p)],{i:b.i,h:Math.max(1,h)*3.1,y:b.y,d:b.sea,f:b.h,g:b.g})))),{promoteId:'i',tolerance:.15,maxzoom:16})
     src('pools',fc(osm.pools.map(p=>feat('Point',p))))
     src('tram',fc(osm.tram.map(([t,...p])=>feat('Point',p,{t}))))
     src('labels',labels())
@@ -126,7 +132,10 @@ function compare(ids,fromLink=false){
   shown=ids;foreign=fromLink
   const l=ids.map(id=>byId.get(id)),dist=k=>[b=>near(k,b)[1],b=>metres(near(k,b)[1])+'<small>'+(k==='pharmacy'?'':near(k,b)[0])+'</small>',-1]
   const lines=[[T('Year built','Año'),b=>b.y,years,1],[T('Beach','Playa'),b=>b.sea,b=>metres(b.sea),-1],[T('Floors','Plantas'),null,b=>b.h||'?'],[T('Homes','Viviendas'),null,b=>b.n||kind(b)],
-    [T('Tram','Tranvía'),...dist('tram')],[T('Supermarket','Supermercado'),...dist('supermarket')],[T('Pharmacy','Farmacia'),...dist('pharmacy')],[T('School','Colegio'),...dist('school')]]
+    [T('Tram','Tranvía'),...dist('tram')],[T('Supermarket','Supermercado'),...dist('supermarket')],[T('Pharmacy','Farmacia'),...dist('pharmacy')],[T('School','Colegio'),...dist('school')],
+    [T('Energy class','Clase energética'),b=>b.g||9,b=>b.g?'<i class="grade" style="background:'+GRADE[b.energy[0]]+'">'+b.energy[0]+'</i><small>'+share(b)+'</small>':T('No data','Sin datos'),-1],
+    [T('Area rent','Alquiler de la zona'),null,b=>b.rent?perM(b.rent[0])+'<small>'+T('a month, ','al mes, ')+official.year+'</small>':T('No data','Sin datos')],
+    [T('Area net income','Renta neta de la zona'),null,b=>b.income?euro(b.income)+'<small>'+T('per person, ','por persona, ')+official.year+'</small>':T('No data','Sin datos')]]
   if(osm.pools.length)lines.push([T('Pool on the plot','Piscina en la parcela'),null,b=>b.pools?T('Yes','Sí'):T('Not mapped','Sin datos')])
   $('ctitle').textContent=fromLink?T('Shared shortlist','Lista compartida'):T('Your shortlist','Tu lista')
   $('ctable').innerHTML='<table><thead><tr><td></td>'+l.map(b=>'<th scope="col"><button class="go" data-id="'+b.id+'">'+b.addr[0]+'</button>'+(fromLink?'':'<button class="drop" data-id="'+b.id+'">'+T('Remove','Quitar')+'</button>')+'</th>').join('')+'</tr></thead><tbody>'
@@ -159,7 +168,12 @@ function pick(b,move=true){
   $('info').innerHTML='<button id="close" aria-label="'+T('Close','Cerrar')+'">×</button><button id="save" aria-pressed="'+saved.includes(b.id)+'">'+saveLabel(b)+'</button><b>'+years(b)+'</b><div class="place">'+b.addr.join('<br>')+'</div>'
     +'<div class="facts"><span><strong>'+metres(b.sea)+'</strong>'+T('to the beach','a la playa')+'</span><span><strong>'+(b.h||'?')+'</strong>'+(b.h===1?T('floor','planta'):T('floors','plantas'))+'</span><span><strong>'+(b.n||'–')+'</strong>'+(b.n===1?T('home','vivienda'):b.n?T('homes','viviendas'):kind(b).toLowerCase())+'</span></div>'
     +(b.pools?'<div class="pool">'+T('Pool on this plot','Piscina en la parcela')+(b.pools>1?' ('+b.pools+')':'')+'</div>':'')
+    +(b.g?'<div class="energy"><i class="grade" style="background:'+GRADE[b.energy[0]]+'">'+b.energy[0]+'</i><span><strong>'+(b.energy[2]>1?T('Most common energy class','Clase energética más común'):T('Energy class','Clase energética'))+'</strong>'+share(b)+'</span></div>':'<div class="energy"><i class="grade">–</i><span><strong>'+T('Energy class','Clase energética')+'</strong>'+T('no certificate found','sin certificado encontrado')+'</span></div>')
     +'<ul>'+line('tram',T('Tram','Tranvía'))+line('supermarket',T('Supermarket','Supermercado'))+line('pharmacy',T('Pharmacy','Farmacia'))+line('school',T('School','Colegio'))+'</ul>'
+    +'<div class="zone"><strong>'+T('This census area, ','Esta sección censal, ')+official.year+'</strong><ul>'
+    +(b.rent?'<li><span>'+T('Median rent per month','Alquiler mediano al mes')+'<small>'+T('half between ','la mitad, entre ')+perM(b.rent[1])+T(' and ',' y ')+perM(b.rent[2])+T(' · ',' · ')+b.rent[3]+T(' rented flats',' pisos alquilados')+' · Alicante '+perM(city.rent)+'</small></span><strong>'+perM(b.rent[0])+'</strong></li>':'')
+    +(b.income?'<li><span>'+T('Net income per person','Renta neta por persona')+'<small>'+T('a year','al año')+' · Alicante '+euro(city.income)+'</small></span><strong>'+euro(b.income)+'</strong></li>':'')
+    +'</ul><p>'+T('Rents are from existing contracts in tax returns. Asking prices today are usually higher.','Alquileres de contratos vigentes declarados a Hacienda. Los anuncios actuales suelen pedir más.')+'</p></div>'
     +(b.border?'<p>'+T('<strong>Boundary property.</strong> Figures are for the entire site.','<strong>Inmueble en el límite.</strong> Los datos son de toda la parcela.')+'</p>':'')
     +'<p>'+T('Straight-line distances','Distancias en línea recta')+' · '+b.id+'</p><a target="_blank" rel="noopener" href="'+gps(b)+'">Google Maps ↗</a><a target="_blank" rel="noopener" href="'+cat(b)+'">Catastro ↗</a><button id="share">'+T('Copy link','Copiar enlace')+'</button><a class="tell" target="_blank" rel="noopener" href="'+tell(b)+'">'+T('Know this building? Add heating, pool or name on GitHub ↗','¿Conoces este edificio? Añade calefacción, piscina o nombre en GitHub ↗')+'</a>'
   $('info').scrollTop=0
@@ -189,7 +203,7 @@ function update(){
   const pool=$('pool')?.getAttribute('aria-pressed')==='true'
   for(const b of D)b.on=[true,b.n>1,b.n===1,b.n===0,b.border][$('kind').selectedIndex]&&b.y>=+$('year').value&&(reach>=ANY||b.sea<=reach)&&(!hi||b.h>=lo&&b.h<=hi)&&(!pool||b.pools>0)
     &&(b.words.some(w=>terms.every(t=>w.some(x=>/^\d/.test(t)?x===t:x.startsWith(t))))||code.length>6&&norm(b.id).startsWith(code))
-  items=D.filter(b=>b.on).sort([byName,(a,b)=>a.sea-b.sea,(a,b)=>b.y-a.y,(a,b)=>a.y-b.y,(a,b)=>b.h-a.h][$('sort').selectedIndex])
+  items=D.filter(b=>b.on).sort([byName,(a,b)=>a.sea-b.sea,(a,b)=>b.y-a.y,(a,b)=>a.y-b.y,(a,b)=>b.h-a.h,(a,b)=>(a.g||9)-(b.g||9)][$('sort').selectedIndex])
   $('total').textContent=items.length+(items.length===1?T(' record',' registro'):T(' records',' registros'))
   const none=document.createElement('p');none.className='none';none.textContent=T('No matches. Widen the filters or reset them.','Sin resultados. Amplía los filtros o bórralos.')
   $('rows').replaceChildren(...(items.length?items.map(b=>b.row):[none]),more)
