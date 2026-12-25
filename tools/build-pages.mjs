@@ -2,7 +2,7 @@
 // Usage: node tools/build-pages.mjs   (raise V when a script, style or data file changes)
 import {readFileSync,writeFileSync} from 'node:fs'
 import vm from 'node:vm'
-const V=3,SITE='https://cromaniuc.github.io/san-juan-map/',root=new URL('../',import.meta.url)
+const V=4,SITE='https://cromaniuc.github.io/san-juan-map/',root=new URL('../',import.meta.url)
 const read=f=>readFileSync(new URL(f,root),'utf8'),write=(f,s)=>writeFileSync(new URL(f,root),s)
 const {db,distances}=vm.runInNewContext(read('buildings.js')+';\n'+read('coast.js')+';({db,distances})')
 const D=db.data.map(b=>({...b,sea:distances[b.id]}))
@@ -79,8 +79,9 @@ for(const lang of ['en','es']){
 <div id="rows"><div id="more"><strong>${T('Explore','Explorar')}</strong>${topicLinks(lang)}<a href="${t.dir}">${T('All streets and addresses','Todas las calles y direcciones')}</a></div></div></aside>
 <div class="view"><div id="map" role="region" aria-label="${T('Map of buildings. Select an address from the list for full details.','Mapa de edificios. Elige una dirección de la lista para ver los detalles.')}"></div><div class="loading" role="status">${T('Loading the map…','Cargando el mapa…')}</div>
 <div class="tools"><button id="mode" aria-label="${T('Switch between 2D and 3D','Cambiar entre 2D y 3D')}">2D</button><button id="plus" aria-label="${T('Zoom in','Acercar')}">+</button><button id="minus" aria-label="${T('Zoom out','Alejar')}">−</button><button id="all" aria-label="${T('Show the whole area','Ver toda la zona')}">⛶</button></div>
-<div id="info" hidden></div><div class="legend" id="legend"></div>
-<a class="credit" href="${t.dir}#sources">Catastro · Aguas de Alicante · © OpenStreetMap · MapLibre</a></div></main></body></html>`)
+<button id="open" hidden></button><div id="info" hidden></div><div class="legend" id="legend"></div>
+<a class="credit" href="${t.dir}#sources">Catastro · Aguas de Alicante · © OpenStreetMap · MapLibre</a></div></main>
+<dialog id="compare" aria-labelledby="ctitle"><div class="chead"><h2 id="ctitle"></h2><button id="cclose" aria-label="${T('Close','Cerrar')}">×</button></div><div id="ctable"></div><div class="cfoot"><button id="cshare" class="cta">${T('Copy link to this list','Copiar enlace de la lista')}</button><button id="ckeep" class="cta" hidden>${T('Save to my shortlist','Guardar en mi lista')}</button><button id="cclear">${T('Clear list','Vaciar lista')}</button></div><p>${T('Saved only in this browser. Distances are straight lines. Green marks the newest or closest.','Se guarda solo en este navegador. Distancias en línea recta. En verde, lo más nuevo o más cercano.')}</p></dialog></body></html>`)
 }
 
 // Street pages

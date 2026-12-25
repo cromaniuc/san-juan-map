@@ -81,6 +81,8 @@ function start(){
     map.addImage('pill',pill(),{pixelRatio:2,sdf:false,stretchX:[[15,25]],stretchY:[[15,25]],content:[8,6,32,34]})
     const tag={'text-field':['get','t'],'text-font':['Arial Bold'],'text-size':12,'icon-image':'pill','icon-text-fit':'both','icon-text-fit-padding':[2,4,2,4],'text-offset':[0,-1.6],'symbol-sort-key':['get','n'],'text-padding':5}
     add('labels','symbol','labels',{'text-color':'#12303a','icon-opacity':.94},{layout:tag})
+    src('saved',starred())
+    add('saved','symbol','saved',{'text-color':'#f0a500','text-halo-color':'#5a3d00','text-halo-width':1},{layout:{'text-field':'★','text-font':['Arial Bold'],'text-size':24,'text-allow-overlap':true,'text-ignore-placement':true}})
     ready=true;show();fit(home,{duration:0,pitch:0})
     const ref=new URLSearchParams(location.search).get('ref'),b=D.find(b=>b.id===ref)
     if(b)pick(b);else if(items.length&&items.length<D.length)fit(around(items));else fit()
@@ -97,6 +99,53 @@ function show(){
   for(const b of D){const off=!b.on,s=b===sel;if(b.wasOff!==off||b.wasSel!==s){map.setFeatureState({source:'blocks',id:b.i},{off,sel:s});b.wasOff=off;b.wasSel=s}}
   map.setFilter('labels',['in',['get','i'],['literal',sel?[sel.i]:items.map(b=>b.i)]])
 }
+// Shortlist: kept in this browser, or read from a shared link (?saved=ref,ref)
+const LIMIT=6,KEY='san-juan-atlas.saved',byId=new Map(D.map(b=>[b.id,b]))
+const clean=l=>[...new Set(Array.isArray(l)?l:[])].filter(id=>byId.has(id)).slice(0,LIMIT)
+const shared=clean((new URLSearchParams(location.search).get('saved')||'').split(','))
+let saved=[]
+try{saved=clean(JSON.parse(localStorage.getItem(KEY)))}catch{}
+const saveLabel=b=>saved.includes(b.id)?T('★ Saved','★ Guardado'):T('☆ Save','☆ Guardar')
+const starred=()=>fc(saved.map(id=>feat('Point',ll(byId.get(id).c))))
+const tell=b=>'https://github.com/cromaniuc/san-juan-map/issues/new?title='+encodeURIComponent(T('Building info: ','Datos del edificio: ')+b.addr[0]+' ('+b.id+')')+'&body='+encodeURIComponent(T('Fill in what you know. This is public, so please leave out names, flat numbers and phone numbers.\n\n- Name of the building or complex: \n- Heating (gas boiler, central, air conditioning, none): \n- Pool (yes/no): \n- Anything wrong on the map: \n','Rellena lo que sepas. Es público: no incluyas nombres de personas, número de piso ni teléfonos.\n\n- Nombre del edificio o urbanización: \n- Calefacción (caldera de gas, central, aire acondicionado, ninguna): \n- Piscina (sí/no): \n- Algún error en el mapa: \n'))
+function keep(l){
+  saved=clean(l)
+  try{localStorage.setItem(KEY,JSON.stringify(saved))}catch{}
+  $('open').hidden=!saved.length;$('open').textContent='★ '+T('Compare','Comparar')+' ('+saved.length+')'
+  for(const b of D)b.row.classList.toggle('kept',saved.includes(b.id))
+  if(ready)map.getSource('saved').setData(starred())
+  if(sel&&$('save')){$('save').textContent=saveLabel(sel);$('save').setAttribute('aria-pressed',saved.includes(sel.id))}
+}
+function toggle(b){
+  if(saved.includes(b.id))keep(saved.filter(id=>id!==b.id))
+  else if(saved.length<LIMIT)keep([...saved,b.id])
+  else $('save').textContent=T('List full ('+LIMIT+')','Lista llena ('+LIMIT+')')
+}
+let shown=[],foreign=false
+function compare(ids,fromLink=false){
+  shown=ids;foreign=fromLink
+  const l=ids.map(id=>byId.get(id)),dist=k=>[b=>near(k,b)[1],b=>metres(near(k,b)[1])+'<small>'+(k==='pharmacy'?'':near(k,b)[0])+'</small>',-1]
+  const lines=[[T('Year built','Año'),b=>b.y,years,1],[T('Beach','Playa'),b=>b.sea,b=>metres(b.sea),-1],[T('Floors','Plantas'),null,b=>b.h||'?'],[T('Homes','Viviendas'),null,b=>b.n||kind(b)],
+    [T('Tram','Tranvía'),...dist('tram')],[T('Supermarket','Supermercado'),...dist('supermarket')],[T('Pharmacy','Farmacia'),...dist('pharmacy')],[T('School','Colegio'),...dist('school')]]
+  if(osm.pools.length)lines.push([T('Pool on the plot','Piscina en la parcela'),null,b=>b.pools?T('Yes','Sí'):T('Not mapped','Sin datos')])
+  $('ctitle').textContent=fromLink?T('Shared shortlist','Lista compartida'):T('Your shortlist','Tu lista')
+  $('ctable').innerHTML='<table><thead><tr><td></td>'+l.map(b=>'<th scope="col"><button class="go" data-id="'+b.id+'">'+b.addr[0]+'</button>'+(fromLink?'':'<button class="drop" data-id="'+b.id+'">'+T('Remove','Quitar')+'</button>')+'</th>').join('')+'</tr></thead><tbody>'
+    +lines.map(([name,val,text,dir])=>{const v=val&&l.map(val),best=v&&new Set(v).size>1?(dir>0?Math.max(...v):Math.min(...v)):null;return '<tr><th scope="row">'+name+'</th>'+l.map((b,i)=>'<td'+(best!==null&&v[i]===best?' class="best"':'')+'>'+text(b)+'</td>').join('')+'</tr>'}).join('')+'</tbody></table>'
+  $('ckeep').hidden=!fromLink;$('cclear').hidden=fromLink;$('cshare').textContent=T('Copy link to this list','Copiar enlace de la lista')
+  if(!$('compare').open)$('compare').showModal()
+}
+$('open').onclick=()=>compare(saved)
+$('cclose').onclick=()=>$('compare').close()
+$('compare').onclick=e=>{
+  if(e.target===$('compare'))return $('compare').close()
+  const id=e.target.dataset?.id;if(!id)return
+  if(e.target.className==='go'){$('compare').close();const b=byId.get(id);pick(b);b.row.scrollIntoView({block:'nearest'})}
+  else{keep(saved.filter(x=>x!==id));if(saved.length)compare(saved);else $('compare').close()}
+}
+$('cclear').onclick=()=>{keep([]);$('compare').close()}
+$('ckeep').onclick=()=>{const all=[...new Set([...saved,...shown])];keep(all);if(all.length>LIMIT)$('ckeep').textContent=T('List full: first '+LIMIT+' kept','Lista llena: se guardan '+LIMIT);else compare(saved)}
+$('cshare').onclick=async()=>{const u=location.origin+location.pathname+'?saved='+shown.join(',');try{await navigator.clipboard.writeText(u);$('cshare').textContent=T('Copied ✓','Copiado ✓')}catch{prompt(T('Copy this link','Copia este enlace'),u)}}
+
 function near(kind,b){return osm[kind].map(([t,...p])=>[t,apart(b.at,p)]).sort((a,b)=>a[1]-b[1])[0]}
 function pick(b,move=true){
   sel=b
@@ -107,15 +156,16 @@ function pick(b,move=true){
   $('info').hidden=!b;show()
   if(!b)return
   const line=(k,label)=>{const [t,m]=near(k,b);return '<li><span>'+label+(t==='Pharmacy'?'':' · '+t)+'</span><strong>'+metres(m)+'</strong></li>'}
-  $('info').innerHTML='<button id="close" aria-label="'+T('Close','Cerrar')+'">×</button><b>'+years(b)+'</b><div class="place">'+b.addr.join('<br>')+'</div>'
+  $('info').innerHTML='<button id="close" aria-label="'+T('Close','Cerrar')+'">×</button><button id="save" aria-pressed="'+saved.includes(b.id)+'">'+saveLabel(b)+'</button><b>'+years(b)+'</b><div class="place">'+b.addr.join('<br>')+'</div>'
     +'<div class="facts"><span><strong>'+metres(b.sea)+'</strong>'+T('to the beach','a la playa')+'</span><span><strong>'+(b.h||'?')+'</strong>'+(b.h===1?T('floor','planta'):T('floors','plantas'))+'</span><span><strong>'+(b.n||'–')+'</strong>'+(b.n===1?T('home','vivienda'):b.n?T('homes','viviendas'):kind(b).toLowerCase())+'</span></div>'
     +(b.pools?'<div class="pool">'+T('Pool on this plot','Piscina en la parcela')+(b.pools>1?' ('+b.pools+')':'')+'</div>':'')
     +'<ul>'+line('tram',T('Tram','Tranvía'))+line('supermarket',T('Supermarket','Supermercado'))+line('pharmacy',T('Pharmacy','Farmacia'))+line('school',T('School','Colegio'))+'</ul>'
     +(b.border?'<p>'+T('<strong>Boundary property.</strong> Figures are for the entire site.','<strong>Inmueble en el límite.</strong> Los datos son de toda la parcela.')+'</p>':'')
-    +'<p>'+T('Straight-line distances','Distancias en línea recta')+' · '+b.id+'</p><a target="_blank" rel="noopener" href="'+gps(b)+'">Google Maps ↗</a><a target="_blank" rel="noopener" href="'+cat(b)+'">Catastro ↗</a><button id="share">'+T('Copy link','Copiar enlace')+'</button>'
+    +'<p>'+T('Straight-line distances','Distancias en línea recta')+' · '+b.id+'</p><a target="_blank" rel="noopener" href="'+gps(b)+'">Google Maps ↗</a><a target="_blank" rel="noopener" href="'+cat(b)+'">Catastro ↗</a><button id="share">'+T('Copy link','Copiar enlace')+'</button><a class="tell" target="_blank" rel="noopener" href="'+tell(b)+'">'+T('Know this building? Add heating, pool or name on GitHub ↗','¿Conoces este edificio? Añade calefacción, piscina o nombre en GitHub ↗')+'</a>'
   $('info').scrollTop=0
   $('share').onclick=async()=>{try{await navigator.clipboard.writeText(link.href);$('share').textContent=T('Copied ✓','Copiado ✓')}catch{$('share').textContent=T('Copy failed','No se pudo copiar')}}
   $('close').onclick=()=>pick(null)
+  $('save').onclick=()=>toggle(b)
   if(move&&ready){const el=map.getContainer(),small=el.clientWidth<700
     const card=$('info').offsetHeight,p=small?{top:Math.min(card+20,el.clientHeight*.62),bottom:30,left:20,right:20}:{top:90,bottom:90,left:$('info').offsetWidth+50,right:90}
     map.fitBounds(b.box,{padding:p,pitch:tilt(),bearing:map.getBearing(),maxZoom:17.4,duration:1100})}
@@ -162,5 +212,6 @@ $('q').value=preset.get('q')||''
 for(const id of ['year','floors']){const v=preset.get(id);if(v&&[...$(id).options].some(o=>o.value===v))$(id).value=v}
 if(+preset.get('reach')>=200)$('reach').value=preset.get('reach')
 if(MODES[preset.get('color')])mode=preset.get('color')
-recolor();update()
+recolor();update();keep(saved)
+if(shared.length)compare(shared,true)
 try{start()}catch(e){console.warn(e);$('map').innerHTML='<p class="nomap">'+T('This browser cannot draw the 3D map. The list and filters still work.','Este navegador no puede mostrar el mapa 3D. La lista y los filtros sí funcionan.')+'</p>'}
