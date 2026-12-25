@@ -1,10 +1,12 @@
 const $=id=>document.getElementById(id),D=db.data
+const ES=document.documentElement.lang==='es',T=(en,es)=>ES?es:en
+const KIND={'Public services':'Servicios públicos',Residential:'Residencial',Retail:'Comercial',Offices:'Oficinas',Industrial:'Industrial'},kind=b=>ES?KIND[b.kind]||b.kind:b.kind
 const byName=(a,b)=>a.addr[0].localeCompare(b.addr[0],'es',{numeric:true})
 const years=b=>b.y+(b.y==b.e?'':'–'+b.e)
 const norm=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim()
-const metres=m=>m<1000?Math.round(m/10)*10+' m':(m/1000).toFixed(1)+' km'
-const homes=b=>b.n>1?b.n+' homes':b.n===1?'1 home':b.kind
-const floors=b=>b.h?b.h+(b.h===1?' floor':' floors'):'height unknown'
+const metres=m=>m<1000?Math.round(m/10)*10+' m':(m/1000).toFixed(1).replace('.',ES?',':'.')+' km'
+const homes=b=>b.n>1?b.n+T(' homes',' viviendas'):b.n===1?T('1 home','1 vivienda'):kind(b)
+const floors=b=>b.h?b.h+(b.h===1?T(' floor',' planta'):T(' floors',' plantas')):T('height unknown','altura desconocida')
 const gps=b=>'https://www.google.com/maps/search/?api=1&query='+b.gps.join(',')
 const cat=b=>'https://www1.sedecatastro.gob.es/CYCBienInmueble/OVCListaBienes.aspx?rc1='+b.id.slice(0,7)+'&rc2='+b.id.slice(7)
 
@@ -30,9 +32,9 @@ D.forEach((b,i)=>{
 })
 
 const MODES={
-  year:{title:'Year built',key:'y',label:years,stops:[['1991–99','#7789ac'],['2000–09','#0b9886',2000],['2010–19','#da8f30',2010],['2020+','#ce5351',2020]]},
-  beach:{title:'To the beach',key:'d',label:b=>metres(b.sea),stops:[['< 400 m','#0a5f94'],['400–800 m','#2b9ac0',400],['800 m–1.4 km','#86c5bd',800],['1.4 km +','#d3b27c',1400]]},
-  floors:{title:'Floors',key:'f',label:b=>b.h||'?',stops:[['1–3','#93abc4'],['4–7','#5a78b8',4],['8+','#43378f',8]]}
+  year:{title:T('Year built','Año'),key:'y',label:years,stops:[['1991–99','#7789ac'],['2000–09','#0b9886',2000],['2010–19','#da8f30',2010],['2020+','#ce5351',2020]]},
+  beach:{title:T('To the beach','A la playa'),key:'d',label:b=>metres(b.sea),stops:[['< 400 m','#0a5f94'],['400–800 m','#2b9ac0',400],[T('800 m–1.4 km','800 m–1,4 km'),'#86c5bd',800],[T('1.4 km +','1,4 km +'),'#d3b27c',1400]]},
+  floors:{title:T('Floors','Plantas'),key:'f',label:b=>b.h||'?',stops:[['1–3','#93abc4'],['4–7','#5a78b8',4],['8+','#43378f',8]]}
 }
 let mode='year',items=D.slice(),sel=null,flat=false,map=null,ready=false
 const value=b=>({y:b.y,d:b.sea,f:b.h})[MODES[mode].key]
@@ -81,7 +83,7 @@ function start(){
     add('labels','symbol','labels',{'text-color':'#12303a','icon-opacity':.94},{layout:tag})
     ready=true;show();fit(home,{duration:0,pitch:0})
     const ref=new URLSearchParams(location.search).get('ref'),b=D.find(b=>b.id===ref)
-    if(b)pick(b);else if($('q').value&&items.length)fit(around(items));else fit()
+    if(b)pick(b);else if(items.length&&items.length<D.length)fit(around(items));else fit()
     $('map').classList.add('on')
   })
   const hit=e=>{const r=8,p=e.point;for(const area of [p,[[p.x-r,p.y-r],[p.x+r,p.y+r]]]){const f=map.queryRenderedFeatures(area,{layers:['labels','blocks']}).find(f=>D[f.properties.i].on);if(f)return D[f.properties.i]}}
@@ -105,14 +107,14 @@ function pick(b,move=true){
   $('info').hidden=!b;show()
   if(!b)return
   const line=(k,label)=>{const [t,m]=near(k,b);return '<li><span>'+label+(t==='Pharmacy'?'':' · '+t)+'</span><strong>'+metres(m)+'</strong></li>'}
-  $('info').innerHTML='<button id="close" aria-label="Close">×</button><b>'+years(b)+'</b><div class="place">'+b.addr.join('<br>')+'</div>'
-    +'<div class="facts"><span><strong>'+metres(b.sea)+'</strong>to the beach</span><span><strong>'+(b.h||'?')+'</strong>'+(b.h===1?'floor':'floors')+'</span><span><strong>'+(b.n||'–')+'</strong>'+(b.n===1?'home':b.n?'homes':b.kind.toLowerCase())+'</span></div>'
-    +(b.pools?'<div class="pool">Pool on this plot'+(b.pools>1?' ('+b.pools+')':'')+'</div>':'')
-    +'<ul>'+line('tram','Tram')+line('supermarket','Supermarket')+line('pharmacy','Pharmacy')+line('school','School')+'</ul>'
-    +(b.border?'<p><strong>Boundary property.</strong> Figures are for the entire site.</p>':'')
-    +'<p>Straight-line distances · '+b.id+'</p><a target="_blank" rel="noopener" href="'+gps(b)+'">Google Maps ↗</a><a target="_blank" rel="noopener" href="'+cat(b)+'">Catastro ↗</a><button id="share">Copy link</button>'
+  $('info').innerHTML='<button id="close" aria-label="'+T('Close','Cerrar')+'">×</button><b>'+years(b)+'</b><div class="place">'+b.addr.join('<br>')+'</div>'
+    +'<div class="facts"><span><strong>'+metres(b.sea)+'</strong>'+T('to the beach','a la playa')+'</span><span><strong>'+(b.h||'?')+'</strong>'+(b.h===1?T('floor','planta'):T('floors','plantas'))+'</span><span><strong>'+(b.n||'–')+'</strong>'+(b.n===1?T('home','vivienda'):b.n?T('homes','viviendas'):kind(b).toLowerCase())+'</span></div>'
+    +(b.pools?'<div class="pool">'+T('Pool on this plot','Piscina en la parcela')+(b.pools>1?' ('+b.pools+')':'')+'</div>':'')
+    +'<ul>'+line('tram',T('Tram','Tranvía'))+line('supermarket',T('Supermarket','Supermercado'))+line('pharmacy',T('Pharmacy','Farmacia'))+line('school',T('School','Colegio'))+'</ul>'
+    +(b.border?'<p>'+T('<strong>Boundary property.</strong> Figures are for the entire site.','<strong>Inmueble en el límite.</strong> Los datos son de toda la parcela.')+'</p>':'')
+    +'<p>'+T('Straight-line distances','Distancias en línea recta')+' · '+b.id+'</p><a target="_blank" rel="noopener" href="'+gps(b)+'">Google Maps ↗</a><a target="_blank" rel="noopener" href="'+cat(b)+'">Catastro ↗</a><button id="share">'+T('Copy link','Copiar enlace')+'</button>'
   $('info').scrollTop=0
-  $('share').onclick=async()=>{try{await navigator.clipboard.writeText(link.href);$('share').textContent='Copied ✓'}catch{$('share').textContent='Copy failed'}}
+  $('share').onclick=async()=>{try{await navigator.clipboard.writeText(link.href);$('share').textContent=T('Copied ✓','Copiado ✓')}catch{$('share').textContent=T('Copy failed','No se pudo copiar')}}
   $('close').onclick=()=>pick(null)
   if(move&&ready){const el=map.getContainer(),small=el.clientWidth<700
     const card=$('info').offsetHeight,p=small?{top:Math.min(card+20,el.clientHeight*.62),bottom:30,left:20,right:20}:{top:90,bottom:90,left:$('info').offsetWidth+50,right:90}
@@ -120,7 +122,7 @@ function pick(b,move=true){
 }
 for(const b of D){
   const el=b.row=document.createElement('button');el.id=b.id
-  el.innerHTML='<b></b>'+b.addr.join('<br>')+'<div class="meta">'+homes(b)+' · '+floors(b)+' · beach '+metres(b.sea)+(b.pools?' · pool':'')+(b.border?' · partly in area':'')+'</div>'
+  el.innerHTML='<b></b>'+b.addr.join('<br>')+'<div class="meta">'+homes(b)+' · '+floors(b)+T(' · beach ',' · playa a ')+metres(b.sea)+(b.pools?T(' · pool',' · piscina'):'')+(b.border?T(' · partly in area',' · en el límite'):'')+'</div>'
   el.onclick=()=>pick(b)
 }
 function recolor(){
@@ -129,18 +131,18 @@ function recolor(){
   document.querySelectorAll('#color button').forEach(x=>x.setAttribute('aria-pressed',x.value===mode))
   if(ready){map.setPaintProperty('blocks','fill-extrusion-color',paint());map.getSource('labels').setData(labels())}
 }
-const ANY=2500
+const ANY=2500,more=$('more')
 function update(){
   const terms=norm($('q').value).replace(/^cl\b/,'calle').replace(/^avenida\b/,'av').split(' ').filter(x=>!['de','las','los','la','del'].includes(x)),code=terms.join('')
   const reach=+$('reach').value,[lo,hi]=$('floors').value.split('-').map(Number)
-  $('reachout').textContent=reach>=ANY?'any':'up to '+metres(reach);$('reach').style.setProperty('--p',(reach-200)/(ANY-200)*100+'%')
+  $('reachout').textContent=reach>=ANY?T('any','cualquiera'):T('up to ','hasta ')+metres(reach);$('reach').style.setProperty('--p',(reach-200)/(ANY-200)*100+'%')
   const pool=$('pool')?.getAttribute('aria-pressed')==='true'
   for(const b of D)b.on=[true,b.n>1,b.n===1,b.n===0,b.border][$('kind').selectedIndex]&&b.y>=+$('year').value&&(reach>=ANY||b.sea<=reach)&&(!hi||b.h>=lo&&b.h<=hi)&&(!pool||b.pools>0)
     &&(b.words.some(w=>terms.every(t=>w.some(x=>/^\d/.test(t)?x===t:x.startsWith(t))))||code.length>6&&norm(b.id).startsWith(code))
   items=D.filter(b=>b.on).sort([byName,(a,b)=>a.sea-b.sea,(a,b)=>b.y-a.y,(a,b)=>a.y-b.y,(a,b)=>b.h-a.h][$('sort').selectedIndex])
-  $('total').textContent=items.length+(items.length===1?' record':' records')
-  $('rows').replaceChildren(...items.map(b=>b.row))
-  if(!items.length)$('rows').innerHTML='<p style="padding:16px">No matches. Widen the filters or reset them.</p>'
+  $('total').textContent=items.length+(items.length===1?T(' record',' registro'):T(' records',' registros'))
+  const none=document.createElement('p');none.className='none';none.textContent=T('No matches. Widen the filters or reset them.','Sin resultados. Amplía los filtros o bórralos.')
+  $('rows').replaceChildren(...(items.length?items.map(b=>b.row):[none]),more)
   if(sel&&!sel.on)pick(null);else show()
 }
 let queued=0
@@ -154,6 +156,11 @@ if(osm.pools.length){$('pool').hidden=false;$('pool').onclick=()=>{$('pool').set
 $('reset').onclick=()=>{$('q').value='';for(const id of ['year','kind','floors','sort'])$(id).selectedIndex=0;$('reach').value=ANY;$('pool').setAttribute('aria-pressed',false);update();pick(null);fit()}
 $('plus').onclick=()=>map?.zoomIn({duration:350});$('minus').onclick=()=>map?.zoomOut({duration:350});$('all').onclick=()=>{pick(null);fit()}
 $('mode').onclick=()=>{flat=!flat;$('mode').textContent=flat?'3D':'2D';map?.easeTo({pitch:tilt(),bearing:0,duration:700})}
-$('q').value=new URLSearchParams(location.search).get('q')||''
+// Links can preset filters, for example ?year=2015&reach=500&floors=8-99&color=beach
+const preset=new URLSearchParams(location.search)
+$('q').value=preset.get('q')||''
+for(const id of ['year','floors']){const v=preset.get(id);if(v&&[...$(id).options].some(o=>o.value===v))$(id).value=v}
+if(+preset.get('reach')>=200)$('reach').value=preset.get('reach')
+if(MODES[preset.get('color')])mode=preset.get('color')
 recolor();update()
-try{start()}catch(e){console.warn(e);$('map').innerHTML='<p class="nomap">This browser cannot draw the 3D map. The list and filters still work.</p>'}
+try{start()}catch(e){console.warn(e);$('map').innerHTML='<p class="nomap">'+T('This browser cannot draw the 3D map. The list and filters still work.','Este navegador no puede mostrar el mapa 3D. La lista y los filtros sí funcionan.')+'</p>'}
