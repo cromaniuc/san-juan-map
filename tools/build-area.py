@@ -15,7 +15,7 @@ now,old=sec(2024),sec(2021)              # INE income 2024 / SERPAVI rents use 2
 num=lambda s:int(s.replace('.',''))
 inc,city={},{}
 for r in csv.DictReader(open('data/raw-income.csv'),delimiter=';'):
-    if r['Periodo']!='2024':continue
+    if r['Periodo']!='2024' or not r['Total'][:1].isdigit():continue
     k=list(r.values());n=r['Indicadores de renta media']
     if n!='Renta neta media por persona':continue
     if r['Secciones']:inc[r['Secciones'][:10]]=num(r['Total'])
@@ -25,7 +25,7 @@ for r in rows('raw-rent-Seccionescensales.csv'):
     if r['ALQM2_LV_M_VC_24']:rent[r['CUSEC'].zfill(10)]=[round(float(r[f'ALQM2_LV_{q}_VC_24']),1) for q in('M','25','75')]+[int(r['BI_ALVHEPCO_TVC_24'])]
 city['rent']=round(float(rows('raw-rent-Municipios.csv')[0]['ALQM2_LV_M_VC_24']),1)
 zones=sorted({(now[i],old[i]) for i in now})
-out={'year':2024,'city':city,'zones':[[inc[a],rent.get(b)] for a,b in zones],'zone':{i:zones.index((now[i],old[i])) for i in now},'energy':energy}
+out={'year':2024,'city':city,'zones':[[inc.get(a),rent.get(b)] for a,b in zones],'zone':{i:zones.index((now[i],old[i])) for i in now},'energy':energy}
 open('area.js','w').write('// Energy: Generalitat Valenciana (CC BY). Income: INE. Rents: SERPAVI, Ministry of Housing. Built by tools/build-area.py\nconst official='+json.dumps(out,separators=(',',':'))+'\n')
 print(len(energy),city);[print(z,o) for z,o in zip(zones,out['zones'])]
 print(collections.Counter(e[0] for e in energy.values()))
