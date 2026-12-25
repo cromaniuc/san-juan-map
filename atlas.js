@@ -24,16 +24,13 @@ const inside=([x,y],l)=>{let r=false;for(let i=0,j=l.length-1;i<l.length;j=i++)i
 const apart=(a,b)=>Math.hypot((a[0]-b[0])*111320*Math.cos(a[1]*Math.PI/180),(a[1]-b[1])*110996)
 
 D.sort(byName)
-const lotPools=new Map
-for(const p of osm.pools){const l=db.lots.findIndex(l=>inside(xy(p),l));if(l>=0)lotPools.set(l,(lotPools.get(l)||0)+1)}
 D.forEach((b,i)=>{
   b.i=i;b.at=[b.gps[1],b.gps[0]];b.sea=distances[b.id];b.energy=official.energy[b.id];b.g=b.energy?'ABCDEFG'.indexOf(b.energy[0])+1:0;[b.income,b.rent]=official.zones[official.zone[b.id]]
   const v=b.parts.flatMap(p=>p[1]).map(ll),xs=v.map(p=>p[0]),ys=v.map(p=>p[1])
   b.box=[[Math.min(...xs),Math.min(...ys)],[Math.max(...xs),Math.max(...ys)]]
   b.words=b.addr.map(a=>norm(a).split(' '))
-  b.pools=0
-  if(lotPools.size){const mid=b.parts.map(([,p])=>p.reduce((s,q)=>[s[0]+q[0]/p.length,s[1]+q[1]/p.length],[0,0]))
-    for(const [l,n] of lotPools)if(mid.some(m=>inside(m,db.lots[l])))b.pools+=n}
+  b.name=osm.name[b.id]||'';b.pools=osm.pool[b.id]||0;b.tennis=osm.tennis[b.id]||0;b.padel=osm.padel[b.id]||0
+  if(b.name)b.words.push(norm(b.name).split(' '))
 })
 
 const MODES={
@@ -73,7 +70,7 @@ function start(){
     src('mask',feat('Polygon',[[[-.7,38.2],[-.2,38.2],[-.2,38.6],[-.7,38.6],[-.7,38.2]],area]))
     src('lots',fc(db.lots.map(l=>feat('Polygon',[ring(l)]))),{tolerance:.2})
     src('blocks',fc(D.flatMap(b=>b.parts.map(([h,p])=>feat('Polygon',[ring(p)],{i:b.i,h:Math.max(1,h)*3.1,y:b.y,d:b.sea,f:b.h,g:b.g})))),{promoteId:'i',tolerance:.15,maxzoom:16})
-    src('pools',fc(osm.pools.map(p=>feat('Point',p))))
+    src('pools',fc(osm.pools.filter(p=>inside(xy(p),db.bound)).map(p=>feat('Point',p))))
     src('tram',fc(osm.tram.map(([t,...p])=>feat('Point',p,{t}))))
     src('labels',labels())
     add('area','fill','area',{'fill-color':'#fff'})
@@ -98,6 +95,7 @@ function start(){
   map.on('click',e=>{if(!ready)return;const b=hit(e);if(b){pick(b);b.row.scrollIntoView({block:'nearest'})}})
   if(matchMedia('(hover:hover)').matches)map.on('mousemove',e=>{if(ready&&!map.isMoving())map.getCanvas().style.cursor=hit(e)?'pointer':''})
 }
+const extras=b=>[[b.pools,T('Pool','Piscina')],[b.tennis,T('Tennis','Tenis')],[b.padel,T('Padel','Pádel')]].filter(x=>x[0]).map(([n,t])=>t+(n>1?' ×'+n:''))
 const around=list=>list.reduce((a,b)=>[[Math.min(a[0][0],b.box[0][0]),Math.min(a[0][1],b.box[0][1])],[Math.max(a[1][0],b.box[1][0]),Math.max(a[1][1],b.box[1][1])]],[[9,99],[-9,-99]])
 
 function show(){
@@ -132,13 +130,13 @@ function compare(ids,fromLink=false){
   shown=ids;foreign=fromLink
   const l=ids.map(id=>byId.get(id)),dist=k=>[b=>near(k,b)[1],b=>metres(near(k,b)[1])+'<small>'+(k==='pharmacy'?'':near(k,b)[0])+'</small>',-1]
   const lines=[[T('Year built','Año'),b=>b.y,years,1],[T('Beach','Playa'),b=>b.sea,b=>metres(b.sea),-1],[T('Floors','Plantas'),null,b=>b.h||'?'],[T('Homes','Viviendas'),null,b=>b.n||kind(b)],
-    [T('Tram','Tranvía'),...dist('tram')],[T('Supermarket','Supermercado'),...dist('supermarket')],[T('Pharmacy','Farmacia'),...dist('pharmacy')],[T('School','Colegio'),...dist('school')],
+    [T('Pool and courts','Piscina y pistas'),null,b=>extras(b).join('<br>')||T('Not mapped','Sin datos')],
+    [T('Tram','Tranvía'),...dist('tram')],[T('Bus stop','Parada de autobús'),...dist('bus')],[T('Supermarket','Supermercado'),...dist('supermarket')],[T('Pharmacy','Farmacia'),...dist('pharmacy')],[T('School','Colegio'),...dist('school')],
     [T('Energy class','Clase energética'),b=>b.g||9,b=>b.g?'<i class="grade" style="background:'+GRADE[b.energy[0]]+'">'+b.energy[0]+'</i><small>'+share(b)+'</small>':T('No data','Sin datos'),-1],
     [T('Area rent','Alquiler de la zona'),null,b=>b.rent?perM(b.rent[0])+'<small>'+T('a month, ','al mes, ')+official.year+'</small>':T('No data','Sin datos')],
     [T('Area net income','Renta neta de la zona'),null,b=>b.income?euro(b.income)+'<small>'+T('per person, ','por persona, ')+official.year+'</small>':T('No data','Sin datos')]]
-  if(osm.pools.length)lines.push([T('Pool on the plot','Piscina en la parcela'),null,b=>b.pools?T('Yes','Sí'):T('Not mapped','Sin datos')])
   $('ctitle').textContent=fromLink?T('Shared shortlist','Lista compartida'):T('Your shortlist','Tu lista')
-  $('ctable').innerHTML='<table><thead><tr><td></td>'+l.map(b=>'<th scope="col"><button class="go" data-id="'+b.id+'">'+b.addr[0]+'</button>'+(fromLink?'':'<button class="drop" data-id="'+b.id+'">'+T('Remove','Quitar')+'</button>')+'</th>').join('')+'</tr></thead><tbody>'
+  $('ctable').innerHTML='<table><thead><tr><td></td>'+l.map(b=>'<th scope="col"><button class="go" data-id="'+b.id+'">'+(b.name||b.addr[0])+'</button>'+(b.name?'<small>'+b.addr[0]+'</small>':'')+(fromLink?'':'<button class="drop" data-id="'+b.id+'">'+T('Remove','Quitar')+'</button>')+'</th>').join('')+'</tr></thead><tbody>'
     +lines.map(([name,val,text,dir])=>{const v=val&&l.map(val),best=v&&new Set(v).size>1?(dir>0?Math.max(...v):Math.min(...v)):null;return '<tr><th scope="row">'+name+'</th>'+l.map((b,i)=>'<td'+(best!==null&&v[i]===best?' class="best"':'')+'>'+text(b)+'</td>').join('')+'</tr>'}).join('')+'</tbody></table>'
   $('ckeep').hidden=!fromLink;$('cclear').hidden=fromLink;$('cshare').textContent=T('Copy link to this list','Copiar enlace de la lista')
   if(!$('compare').open)$('compare').showModal()
@@ -165,11 +163,11 @@ function pick(b,move=true){
   $('info').hidden=!b;show()
   if(!b)return
   const line=(k,label)=>{const [t,m]=near(k,b);return '<li><span>'+label+(t==='Pharmacy'?'':' · '+t)+'</span><strong>'+metres(m)+'</strong></li>'}
-  $('info').innerHTML='<button id="close" aria-label="'+T('Close','Cerrar')+'">×</button><button id="save" aria-pressed="'+saved.includes(b.id)+'">'+saveLabel(b)+'</button><b>'+years(b)+'</b><div class="place">'+b.addr.join('<br>')+'</div>'
+  $('info').innerHTML='<button id="close" aria-label="'+T('Close','Cerrar')+'">×</button><button id="save" aria-pressed="'+saved.includes(b.id)+'">'+saveLabel(b)+'</button><b>'+years(b)+'</b><div class="place">'+(b.name?'<strong>'+b.name+'</strong>':'')+b.addr.join('<br>')+'</div>'
     +'<div class="facts"><span><strong>'+metres(b.sea)+'</strong>'+T('to the beach','a la playa')+'</span><span><strong>'+(b.h||'?')+'</strong>'+(b.h===1?T('floor','planta'):T('floors','plantas'))+'</span><span><strong>'+(b.n||'–')+'</strong>'+(b.n===1?T('home','vivienda'):b.n?T('homes','viviendas'):kind(b).toLowerCase())+'</span></div>'
-    +(b.pools?'<div class="pool">'+T('Pool on this plot','Piscina en la parcela')+(b.pools>1?' ('+b.pools+')':'')+'</div>':'')
+    +(extras(b).length?'<div class="extras">'+extras(b).map(x=>'<span>'+x+'</span>').join('')+'</div>':'')
     +(b.g?'<div class="energy"><i class="grade" style="background:'+GRADE[b.energy[0]]+'">'+b.energy[0]+'</i><span><strong>'+(b.energy[2]>1?T('Most common energy class','Clase energética más común'):T('Energy class','Clase energética'))+'</strong>'+share(b)+'</span></div>':'<div class="energy"><i class="grade">–</i><span><strong>'+T('Energy class','Clase energética')+'</strong>'+T('no certificate found','sin certificado encontrado')+'</span></div>')
-    +'<ul>'+line('tram',T('Tram','Tranvía'))+line('supermarket',T('Supermarket','Supermercado'))+line('pharmacy',T('Pharmacy','Farmacia'))+line('school',T('School','Colegio'))+'</ul>'
+    +'<ul>'+line('tram',T('Tram','Tranvía'))+line('bus',T('Bus','Autobús'))+line('supermarket',T('Supermarket','Supermercado'))+line('pharmacy',T('Pharmacy','Farmacia'))+line('school',T('School','Colegio'))+'</ul>'
     +'<div class="zone"><strong>'+T('This census area, ','Esta sección censal, ')+official.year+'</strong><ul>'
     +(b.rent?'<li><span>'+T('Median rent per month','Alquiler mediano al mes')+'<small>'+T('half between ','la mitad, entre ')+perM(b.rent[1])+T(' and ',' y ')+perM(b.rent[2])+T(' · ',' · ')+b.rent[3]+T(' rented flats',' pisos alquilados')+' · Alicante '+perM(city.rent)+'</small></span><strong>'+perM(b.rent[0])+'</strong></li>':'')
     +(b.income?'<li><span>'+T('Net income per person','Renta neta por persona')+'<small>'+T('a year','al año')+' · Alicante '+euro(city.income)+'</small></span><strong>'+euro(b.income)+'</strong></li>':'')
@@ -186,7 +184,7 @@ function pick(b,move=true){
 }
 for(const b of D){
   const el=b.row=document.createElement('button');el.id=b.id
-  el.innerHTML='<b></b>'+b.addr.join('<br>')+'<div class="meta">'+homes(b)+' · '+floors(b)+T(' · beach ',' · playa a ')+metres(b.sea)+(b.pools?T(' · pool',' · piscina'):'')+(b.border?T(' · partly in area',' · en el límite'):'')+'</div>'
+  el.innerHTML='<b></b>'+(b.name?'<strong>'+b.name+'</strong><br>':'')+b.addr.join('<br>')+'<div class="meta">'+homes(b)+' · '+floors(b)+T(' · beach ',' · playa a ')+metres(b.sea)+(b.pools?T(' · pool',' · piscina'):'')+(b.tennis?T(' · tennis',' · tenis'):'')+(b.padel?T(' · padel',' · pádel'):'')+(b.border?T(' · partly in area',' · en el límite'):'')+'</div>'
   el.onclick=()=>pick(b)
 }
 function recolor(){
@@ -197,11 +195,12 @@ function recolor(){
 }
 const ANY=2500,more=$('more')
 function update(){
-  const terms=norm($('q').value).replace(/^cl\b/,'calle').replace(/^avenida\b/,'av').split(' ').filter(x=>!['de','las','los','la','del'].includes(x)),code=terms.join('')
+  const terms=norm($('q').value).replace(/^cl\b/,'calle').replace(/^avenida\b/,'av').split(' ').filter(x=>!['de','las','los','la','del'].includes(x)),code=terms.join(''),plain=terms.filter(x=>!/^(urbanizacion|residencial|edificio)$/.test(x))
+  if(plain.length)terms.splice(0,terms.length,...plain)
   const reach=+$('reach').value,[lo,hi]=$('floors').value.split('-').map(Number)
   $('reachout').textContent=reach>=ANY?T('any','cualquiera'):T('up to ','hasta ')+metres(reach);$('reach').style.setProperty('--p',(reach-200)/(ANY-200)*100+'%')
-  const pool=$('pool')?.getAttribute('aria-pressed')==='true'
-  for(const b of D)b.on=[true,b.n>1,b.n===1,b.n===0,b.border][$('kind').selectedIndex]&&b.y>=+$('year').value&&(reach>=ANY||b.sea<=reach)&&(!hi||b.h>=lo&&b.h<=hi)&&(!pool||b.pools>0)
+  const extra=$('extra').value
+  for(const b of D)b.on=[true,b.n>1,b.n===1,b.n===0,b.border][$('kind').selectedIndex]&&b.y>=+$('year').value&&(reach>=ANY||b.sea<=reach)&&(!hi||b.h>=lo&&b.h<=hi)&&(!extra||b[extra]>0)
     &&(b.words.some(w=>terms.every(t=>w.some(x=>/^\d/.test(t)?x===t:x.startsWith(t))))||code.length>6&&norm(b.id).startsWith(code))
   items=D.filter(b=>b.on).sort([byName,(a,b)=>a.sea-b.sea,(a,b)=>b.y-a.y,(a,b)=>a.y-b.y,(a,b)=>b.h-a.h,(a,b)=>(a.g||9)-(b.g||9)][$('sort').selectedIndex])
   $('total').textContent=items.length+(items.length===1?T(' record',' registro'):T(' records',' registros'))
@@ -214,16 +213,15 @@ const soon=()=>{if(!queued)queued=requestAnimationFrame(()=>{queued=0;update()})
 let typing
 $('q').oninput=()=>{soon();clearTimeout(typing);typing=setTimeout(()=>{if(items.length===1)pick(items[0]);else{if(sel)pick(null);fit(items.length&&$('q').value?around(items):home)}},350)}
 $('reach').oninput=soon
-for(const id of ['year','kind','floors','sort'])$(id).onchange=update
+for(const id of ['year','kind','floors','extra','sort'])$(id).onchange=update
 document.querySelectorAll('#color button').forEach(x=>x.onclick=()=>{mode=x.value;recolor();show()})
-if(osm.pools.length){$('pool').hidden=false;$('pool').onclick=()=>{$('pool').setAttribute('aria-pressed',$('pool').getAttribute('aria-pressed')!=='true');update()}}
-$('reset').onclick=()=>{$('q').value='';for(const id of ['year','kind','floors','sort'])$(id).selectedIndex=0;$('reach').value=ANY;$('pool').setAttribute('aria-pressed',false);update();pick(null);fit()}
+$('reset').onclick=()=>{$('q').value='';for(const id of ['year','kind','floors','extra','sort'])$(id).selectedIndex=0;$('reach').value=ANY;update();pick(null);fit()}
 $('plus').onclick=()=>map?.zoomIn({duration:350});$('minus').onclick=()=>map?.zoomOut({duration:350});$('all').onclick=()=>{pick(null);fit()}
 $('mode').onclick=()=>{flat=!flat;$('mode').textContent=flat?'3D':'2D';map?.easeTo({pitch:tilt(),bearing:0,duration:700})}
 // Links can preset filters, for example ?year=2015&reach=500&floors=8-99&color=beach
 const preset=new URLSearchParams(location.search)
 $('q').value=preset.get('q')||''
-for(const id of ['year','floors']){const v=preset.get(id);if(v&&[...$(id).options].some(o=>o.value===v))$(id).value=v}
+for(const id of ['year','floors','extra']){const v=preset.get(id);if(v&&[...$(id).options].some(o=>o.value===v))$(id).value=v}
 if(+preset.get('reach')>=200)$('reach').value=preset.get('reach')
 if(MODES[preset.get('color')])mode=preset.get('color')
 recolor();update();keep(saved)
