@@ -4,12 +4,12 @@ from shapely.geometry import Polygon,LineString,box,MultiLineString
 from shapely.ops import unary_union,polygonize,linemerge,split
 from shapely import make_valid,STRtree,transform
 import numpy as np
-W,S,E,N=-.455,38.349,-.396,38.399
+W,S,E,N=-.500,38.332,-.385,38.440
 K=(111320*math.cos(math.radians(38.374)),110996)                     # metres from the south-west corner
 m=lambda lon,lat:((lon-W)*K[0],(lat-S)*K[1])
 A=[1.1436800769e-5,3.1956480676e-7,-.44768161529942];B=[-2.5160772247e-7,9.0032569878e-6,38.361420061749584]
 ll=lambda x,y:(A[0]*x+A[1]*y+A[2],B[0]*x+B[1]*y+B[2])
-frame=box(0,0,*m(E,N))
+frame=box(0,0,*m(E,N));near=box(*m(-.462,38.345),*m(-.396,38.403))
 s=open('buildings.js',encoding='utf8').read();db=json.loads(s[s.index('{'):].rstrip().rstrip(';'))
 ours=[make_valid(unary_union([make_valid(Polygon([m(*ll(*q)) for q in p])) for h,p in b['parts']])) for b in db['data']];tree=STRtree(ours)
 def polys(g):return [g] if g.geom_type=='Polygon' else [p for q in getattr(g,'geoms',[]) for p in polys(q)]
@@ -46,7 +46,7 @@ for e in json.load(open('data/raw-osm-base.json'))['elements']:
         if len(hit) and sum(g.intersection(ours[i]).area for i in hit)>.2*g.area:continue
         try:f=float(t.get('building:levels','') or 0)
         except ValueError:f=0
-        g=g.intersection(frame).simplify(.7)
+        g=g.intersection(near).simplify(.7)
         for p in polys(g):
             if p.area>25:out['old'].append((min(f or 2,25),p))
     elif n in('beach','sand'):area['sand'].append(g)
@@ -59,15 +59,15 @@ sizes={}
 for k,l in area.items():
     g=unary_union(l) if k!='pool' else None
     for p in (polys(g.intersection(frame).simplify(.8)) if g else [p for q in l for p in polys(q.intersection(frame).simplify(.3))]):
-        if p.area>(12 if k=='pool' else 40):out[k].append(ring(p))
+        if p.area>((12 if k=='pool' else 40) if p.intersects(near) else 900):out[k].append(ring(p))
 out['old']=[[round(f),*ring(p)] for f,p in out['old']]
 def tidy(l,tol):
-    g=linemerge(unary_union(l)) if len(l)>1 else l[0];return [x.simplify(tol) for x in lines(g.intersection(frame)) if x.length>12]
+    g=linemerge(unary_union(l)) if len(l)>1 else l[0];return [x.simplify(tol) for x in lines(g.intersection(frame)) if x.length>(12 if x.intersects(near) else 90)]
 out['street']=[[c,n,*map(lambda x:flat(x.coords),tidy(l,.8))] for (c,n),l in sorted(road.items()) if tidy(l,.8)]
 out['tram']=[flat(x.coords) for x in tidy(out['tram'],1)]
 c=linemerge(coast);c=max(lines(c),key=lambda x:x.length);print('coast',c.length,c.coords[0],c.coords[-1],frame.bounds)
 # beyond the data the coast is only sketched, so the sea has no visible edge
-far=box(-12000,-12000,30000,18000);c=LineString([(-13000,-5200),(-5000,-1500),*c.coords,(7600,10000),(9500,19000)])
+far=box(-12000,-12000,30000,18000);c=LineString([(-13000,-5200),(-5000,-1500),*c.coords,(9500,17000),(9800,19000)])
 sea=max(split(far,c).geoms,key=lambda p:p.centroid.x);print('sea',sea.area)
 out['sea']=ring(Polygon(sea.exterior).simplify(2))
 out.update(origin=[W,S],step=[.5/K[0],.5/K[1]])

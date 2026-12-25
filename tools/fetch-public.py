@@ -61,8 +61,8 @@ def rent():
         d=d[d[key[0]].astype(str).str.startswith('03014')];cols=[x for x in d.columns if re.search(r'_(22|23|24)$',x)];d[[*d.columns[:6],*[x for x in cols if x not in d.columns[:6]]]].to_csv('data/raw-rent-'+re.sub(r'\W','',n)+'.csv',index=False)
 def osm():
     import json,collections
-    B='(38.349,-0.455,38.399,-0.396)'
-    q='[out:json][timeout:170];(way[highway~"^(primary|secondary|tertiary|unclassified|residential|living_street|pedestrian|primary_link|secondary_link|tertiary_link)$"]'+B+';way[railway~"^(tram|light_rail)$"]'+B+';wr[natural~"^(beach|sand|water|coastline|wood|scrub)$"]'+B+';wr[leisure~"^(park|garden|golf_course|pitch|swimming_pool)$"]'+B+';wr[golf]'+B+';wr[landuse~"^(grass|forest|village_green|recreation_ground)$"]'+B+';way[building]'+B+';relation[building]'+B+';);out geom;'
+    B='(38.349,-0.455,38.399,-0.396)';F='(38.332,-0.500,38.440,-0.385)'
+    q='[out:json][timeout:170];(way[highway~"^(primary|secondary|tertiary|unclassified|residential|living_street|pedestrian|primary_link|secondary_link|tertiary_link)$"]'+F+';way[railway~"^(tram|light_rail)$"]'+F+';wr[natural~"^(beach|sand|water|coastline|wood|scrub)$"]'+F+';wr[leisure~"^(park|garden|golf_course|pitch|swimming_pool)$"]'+F+';wr[golf]'+B+';wr[landuse~"^(grass|forest|village_green|recreation_ground)$"]'+F+';way[building]'+B+';relation[building]'+B+';);out geom;'
     for t in range(3):
         for u in('https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter'):
             try:
