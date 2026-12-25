@@ -61,7 +61,7 @@ def rent():
         d=d[d[key[0]].astype(str).str.startswith('03014')];cols=[x for x in d.columns if re.search(r'_(22|23|24)$',x)];d[[*d.columns[:6],*[x for x in cols if x not in d.columns[:6]]]].to_csv('data/raw-rent-'+re.sub(r'\W','',n)+'.csv',index=False)
 def osm():
     import json,collections
-    q='[out:json][timeout:120];nwr(38.352,-0.447,38.395,-0.400)[~"."~"."];out tags center;'
+    q='[out:json][timeout:120];nwr(38.352,-0.447,38.395,-0.400)[name][~"^(building|landuse|place)$"~"."];out tags geom;'
     for t in range(3):
         for u in('https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter'):
             try:
@@ -70,7 +70,7 @@ def osm():
                 j=r.json();e=j['elements']
                 if len(e)<100:continue
                 print(j['osm3s'],len(e))
-                json.dump(j,open('data/raw-osm.json','w'),separators=(',',':'),ensure_ascii=False);return
+                json.dump(j,open('data/raw-osm-names.json','w'),separators=(',',':'),ensure_ascii=False);return
             except Exception as x:print(u,repr(x)[:200])
         time.sleep(30)
 import time,requests
