@@ -59,4 +59,19 @@ def rent():
         if not re.search('secc|munic|distr',n,re.I):continue
         d=pd.read_excel(e,n,dtype=str);key=[x for x in d.columns if d[x].astype(str).str.startswith('03014').any()][:1];print(n,d.shape,list(d.columns[:8]),key)
         d=d[d[key[0]].astype(str).str.startswith('03014')];cols=[x for x in d.columns if re.search(r'_(22|23|24)$',x)];d[[*d.columns[:6],*[x for x in cols if x not in d.columns[:6]]]].to_csv('data/raw-rent-'+re.sub(r'\W','',n)+'.csv',index=False)
-for f in(income,sections,rent):step(f)
+def osm():
+    import json,collections
+    q='[out:json][timeout:120];nwr(38.352,-0.447,38.395,-0.400)[~"."~"."];out tags center;'
+    for t in range(3):
+        for u in('https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter'):
+            try:
+                r=requests.post(u,data={'data':q},timeout=180,headers={'User-Agent':'san-juan-map (github.com/cromaniuc/san-juan-map)'});print(u,r.status_code,len(r.content))
+                if r.status_code!=200:continue
+                j=r.json();e=j['elements']
+                if len(e)<100:continue
+                print(j['osm3s'],len(e))
+                json.dump(j,open('data/raw-osm.json','w'),separators=(',',':'),ensure_ascii=False);return
+            except Exception as x:print(u,repr(x)[:200])
+        time.sleep(30)
+import time,requests
+step(osm)
