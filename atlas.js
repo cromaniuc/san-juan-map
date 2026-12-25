@@ -42,57 +42,92 @@ const MODES={
 let mode='year',items=D.slice(),sel=null,flat=false,map=null,ready=false
 const value=b=>({y:b.y,d:b.sea,f:b.h,g:b.g})[MODES[mode].key]
 const tone=b=>MODES[mode].stops.reduce((c,s)=>s[2]===undefined||value(b)>=s[2]?s[1]:c,'')
-const paint=()=>['case',['boolean',['feature-state','sel'],false],mode==='energy'?'#123f5c':'#ff9426',['boolean',['feature-state','off'],false],'#dfe7e4',['step',['get',MODES[mode].key],...MODES[mode].stops.flatMap(s=>s[2]===undefined?[s[1]]:[s[2],s[1]])]]
+const paint=()=>['case',['boolean',['feature-state','sel'],false],P().sel,['boolean',['feature-state','off'],false],P().off,['step',['get',MODES[mode].key],...MODES[mode].stops.flatMap(s=>s[2]===undefined?[s[1]]:[s[2],s[1]])]]
+const COLORS={
+  light:{land:'#e8ebe6',area:'#ffffff',lots:'#e3e9e0',edge:'#0d3550',sea:'#a5d5e4',sand:'#f3e0ae',golf:'#cfe3b8',green:'#c4dcb4',pitch:'#a9cdb1',pool:'#43b9de',road:'#ffffff',old:'#dcdcd5',off:'#dfe3df',sel:'#0d2a3a',ink:'#17323d',quiet:'#5d6f73',halo:'#ffffff',water:'#2f7389',tram:'#c23b2e',pill:'#ffffff',light:.32},
+  dark:{land:'#14232b',area:'#22353f',lots:'#1a2c35',edge:'#8fb6c6',sea:'#0c3a50',sand:'#6d6245',golf:'#1f4033',green:'#1f3f32',pitch:'#2a5445',pool:'#2690b5',road:'#2c414c',old:'#33464f',off:'#2b3d46',sel:'#ffffff',ink:'#eef5f7',quiet:'#a7bcc4',halo:'#14232b',water:'#7fbdd2',tram:'#ff8a7a',pill:'#0f1d24',light:.42}}
+const dark=()=>document.documentElement.dataset.theme==='dark',P=()=>COLORS[dark()?'dark':'light']
 
 const fc=features=>({type:'FeatureCollection',features}),feat=(type,coordinates,properties={})=>({type:'Feature',properties,geometry:{type,coordinates}})
-const labels=()=>fc(D.map(b=>feat('Point',ll(b.c),{i:b.i,n:-b.n,t:String(MODES[mode].label(b))})))
+const labels=()=>fc(D.map(b=>feat('Point',ll(b.c),{i:b.i,n:-b.n,t:String(MODES[mode].label(b)),name:b.name})))
 const area=ring(db.bound),lons=area.map(p=>p[0]),lats=area.map(p=>p[1])
 const home=[[Math.min(...lons),Math.min(...lats)],[Math.max(...lons),Math.max(...lats)]]
-const pad=()=>map.getContainer().clientWidth<500?{top:14,bottom:44,left:10,right:46}:{top:40,bottom:70,left:40,right:70}
+const small=()=>innerWidth<=850,sheetHeight=()=>small()?Math.min(($('info').hidden?$('panel'):$('info')).offsetHeight,innerHeight*.55):0
+const pad=()=>small()?{top:112,bottom:sheetHeight()+14,left:12,right:12}:{top:40,bottom:90,left:40,right:70}
 const tilt=()=>flat?0:50
-const fit=(box=home,o={})=>{if(!ready)return;const c=map.cameraForBounds(box,{padding:pad(),bearing:0,maxZoom:17.2});if(c)map.easeTo({...c,zoom:c.zoom+(flat?0:.12),pitch:tilt(),duration:900,...o})}
+const fit=(box=home,o={})=>{if(!ready)return;const c=map.cameraForBounds(box,{padding:pad(),bearing:0,maxZoom:17.2});if(c)map.easeTo({...c,zoom:c.zoom+(flat?0:small()?.3:.12),pitch:tilt(),duration:900,...o})}
 
-function pill(){
+function pill(fill){
   const c=document.createElement('canvas');c.width=c.height=40;const g=c.getContext('2d')
-  g.fillStyle='#fff';g.beginPath();g.roundRect(1,1,38,38,13);g.fill()
+  g.fillStyle=fill;g.beginPath();g.roundRect(1,1,38,38,11);g.fill()
   return g.getImageData(0,0,40,40)
+}
+// Streets, sea, beach, parks and other buildings, from base.json. Rings are half-metre steps from the south-west corner.
+const base=fetch('base.json?'+(document.querySelector('script[src*="atlas.js"]').src.split('?')[1]||'')).then(r=>r.json()).catch(e=>{console.warn(e);return null})
+function unpack(d){
+  const line=a=>{let x=a[0],y=a[1];const r=[[d.origin[0]+x*d.step[0],d.origin[1]+y*d.step[1]]];for(let i=2;i<a.length;i+=2){x+=a[i];y+=a[i+1];r.push([d.origin[0]+x*d.step[0],d.origin[1]+y*d.step[1]])}return r}
+  const poly=r=>r.map(line)
+  return{ground:fc(['golf','green','pitch','sand','pool'].flatMap(k=>d[k].map(r=>feat('Polygon',poly(r),{k})))),sea:feat('Polygon',poly(d.sea)),
+    old:fc(d.old.map(([h,...r])=>feat('Polygon',poly(r),{h:h*3.1}))),streets:fc([...d.street.map(([c,n,...l])=>feat('MultiLineString',l.map(line),{c,n})),feat('MultiLineString',d.tram.map(line),{c:9})])}
+}
+const LANE=['match',['get','c'],1,14,2,10,7]
+const LAYERS=[
+  ['area','fill','area',p=>({'fill-color':p.area})],
+  ['lots','fill','lots',p=>({'fill-color':p.lots})],
+  ['mask','fill','mask',p=>({'fill-color':p.land})],
+  ['sea','fill','sea',p=>({'fill-color':p.sea})],
+  ['ground','fill','ground',p=>({'fill-color':['match',['get','k'],...['golf','green','pitch'].flatMap(k=>[k,p[k]]),p.sand],'fill-antialias':false}),{filter:['!=',['get','k'],'pool']}],
+  ['road','line','streets',p=>({'line-color':p.road,'line-width':['interpolate',['exponential',2],['zoom'],12,['*',.09,LANE],19,['*',8.5,LANE]]}),{filter:['<',['get','c'],4],layout:{'line-cap':'round','line-join':'round'}}],
+  ['pool','fill','ground',p=>({'fill-color':p.pool}),{filter:['==',['get','k'],'pool'],minzoom:14}],
+  ['rail','line','streets',p=>({'line-color':p.tram,'line-width':['interpolate',['linear'],['zoom'],13,1,17,2.5],'line-opacity':.55,'line-dasharray':[3,1.6]}),{filter:['==',['get','c'],9]}],
+  ['edge','line','area',p=>({'line-color':p.edge,'line-width':1.4,'line-opacity':.45,'line-dasharray':[4,3]})],
+  ['old','fill-extrusion','old',p=>({'fill-extrusion-color':p.old,'fill-extrusion-height':['get','h'],'fill-extrusion-opacity':1}),{minzoom:13.2}],
+  ['blocks','fill-extrusion','blocks',()=>({'fill-extrusion-color':paint(),'fill-extrusion-height':['case',['boolean',['feature-state','off'],false],1,['get','h']],'fill-extrusion-opacity':1})],
+  ['street','symbol','streets',p=>({'text-color':p.quiet,'text-halo-color':p.halo,'text-halo-width':1.4}),{minzoom:14.6,filter:['all',['!=',['get','n'],''],['<',['get','c'],['step',['zoom'],3,15.7,4]]],layout:{'symbol-placement':'line','text-field':['get','n'],'text-font':['Atlas Medium'],'text-size':['interpolate',['linear'],['zoom'],14.6,10.5,18,14],'symbol-spacing':420,'text-max-angle':30,'text-pitch-alignment':'viewport'}}],
+  ['place','symbol','places',p=>({'text-color':p.water,'text-halo-color':p.halo,'text-halo-width':['match',['get','k'],'sea',0,1.4]}),{layout:{'text-field':['get','t'],'text-font':['Atlas Medium'],'text-size':['interpolate',['linear'],['zoom'],13,12,16,17],'text-max-width':7,'text-letter-spacing':.04}}],
+  ['tram','circle','tram',p=>({'circle-color':p.halo,'circle-stroke-color':p.tram,'circle-stroke-width':2.2,'circle-radius':3.6}),{minzoom:14}],
+  ['tramname','symbol','tram',p=>({'text-color':p.tram,'text-halo-color':p.halo,'text-halo-width':1.6}),{minzoom:15.2,layout:{'text-field':['get','t'],'text-font':['Atlas Medium'],'text-size':11,'text-offset':[0,1],'text-anchor':'top'}}],
+  ['names','symbol','labels',p=>({'text-color':p.ink,'text-halo-color':p.halo,'text-halo-width':1.8}),{minzoom:13.4,maxzoom:15.4,layout:{'text-field':['get','name'],'text-font':['Atlas Bold'],'text-size':11.5,'text-max-width':8,'text-offset':[0,-1],'symbol-sort-key':['get','n'],'text-padding':14}}],
+  ['labels','symbol','labels',p=>({'text-color':p.ink}),{layout:{'text-field':['step',['zoom'],['get','t'],16.3,['case',['==',['get','name'],''],['get','t'],['concat',['get','name'],'\n',['get','t']]]],'text-font':['Atlas Bold'],'text-size':12.5,'text-max-width':12,'icon-image':'pill','icon-text-fit':'both','icon-text-fit-padding':[2,4,2,4],'text-offset':[0,-1.6],'symbol-sort-key':['get','n'],'text-padding':5}}],
+  ['saved','symbol','saved',()=>({'text-color':'#f0a500','text-halo-color':'#5a3d00','text-halo-width':1}),{layout:{'text-field':'★','text-font':['Arial Bold'],'text-size':24,'text-allow-overlap':true,'text-ignore-placement':true}}]]
+function dress(){
+  map.setPaintProperty('land','background-color',P().land);map.setLight({anchor:'viewport',color:'#fff',intensity:P().light,position:[1.3,210,35]})
+  map.updateImage('pill',pill(P().pill))
+  for(const [id,,,paint] of LAYERS)for(const [k,v] of Object.entries(paint(P())))map.setPaintProperty(id,k,v)
 }
 function start(){
   map=new maplibregl.Map({container:'map',attributionControl:false,pixelRatio:Math.min(devicePixelRatio,2),canvasContextAttributes:{antialias:true},
-    bounds:home,fitBoundsOptions:{padding:30},minZoom:12,maxZoom:19.5,maxPitch:65,maxBounds:[[-.50,38.33],[-.36,38.42]],fadeDuration:180,
-    style:{version:8,sources:{},layers:[{id:'land',type:'background',paint:{'background-color':'#e9efed'}}],light:{anchor:'viewport',color:'#fff',intensity:.32,position:[1.3,210,35]}}})
+    bounds:home,fitBoundsOptions:{padding:30},minZoom:12.4,maxZoom:19.5,maxPitch:65,maxBounds:[[-.475,38.335],[-.375,38.413]],fadeDuration:180,
+    style:{version:8,sources:{},layers:[{id:'land',type:'background',paint:{'background-color':P().land}}],light:{anchor:'viewport',color:'#fff',intensity:P().light,position:[1.3,210,35]}}})
   map.touchZoomRotate.enable();map.scrollZoom.setWheelZoomRate(1/320)
   map.on('error',e=>console.warn(e.error))
-  map.on('load',()=>{
-    const src=(id,data,o)=>map.addSource(id,{type:'geojson',data,...o}),add=(id,type,source,paint,o)=>map.addLayer({id,type,source,paint,...o})
-    src('sea',feat('Polygon',[ring([[3322,2509],[3402,2477],[3357,440],[3500,-1300],[3700,-4500],[14000,-4500],[14000,9000],[3650,9000],[3450,5500]])]))
+  const wait=ms=>new Promise(r=>setTimeout(r,ms))
+  map.on('load',async()=>{
+    await Promise.race([Promise.all(['Medium','Bold'].map(w=>document.fonts.load('24px "Atlas '+w+'"'))),wait(1500)]).catch(()=>{})
+    const first=await Promise.race([base,wait(1500)]),extra=first&&unpack(first),none=fc([])
+    const src=(id,data,o)=>map.addSource(id,{type:'geojson',data,...o})
     src('area',feat('Polygon',[area]))
     src('mask',feat('Polygon',[[[-.7,38.2],[-.2,38.2],[-.2,38.6],[-.7,38.6],[-.7,38.2]],area]))
     src('lots',fc(db.lots.map(l=>feat('Polygon',[ring(l)]))),{tolerance:.2})
     src('blocks',fc(D.flatMap(b=>b.parts.map(([h,p])=>feat('Polygon',[ring(p)],{i:b.i,h:Math.max(1,h)*3.1,y:b.y,d:b.sea,f:b.h,g:b.g})))),{promoteId:'i',tolerance:.15,maxzoom:16})
-    src('pools',fc(osm.pools.filter(p=>inside(xy(p),db.bound)).map(p=>feat('Point',p))))
+    for(const k of ['ground','sea','old','streets'])src(k,extra?extra[k]:none,{maxzoom:16,tolerance:k==='old'?.6:.3})
+    if(!extra)base.then(d=>{if(d)for(const [k,v] of Object.entries(unpack(d)))map.getSource(k).setData(v)})
+    src('places',fc([[-.4058,38.3722,'Mar Mediterráneo','sea'],[-.4268,38.3806,'Alicante Golf','golf']].map(([x,y,t,k])=>feat('Point',[x,y],{t,k}))))
     src('tram',fc(osm.tram.map(([t,...p])=>feat('Point',p,{t}))))
-    src('labels',labels())
-    add('area','fill','area',{'fill-color':'#fff'})
-    add('lots','fill','lots',{'fill-color':'#d8e6e1'})
-    add('mask','fill','mask',{'fill-color':'#e9efed'});add('sea','fill','sea',{'fill-color':'#bfe2ee'})
-    add('edge','line','area',{'line-color':'#7a9a94','line-width':1.2,'line-opacity':.7})
-    add('pools','circle','pools',{'circle-color':'#19b5e6','circle-stroke-color':'#fff','circle-radius':['interpolate',['exponential',2],['zoom'],13,1.6,16,5,19,16],'circle-stroke-width':['interpolate',['linear'],['zoom'],14,0,16,1.5],'circle-pitch-alignment':'map'})
-    add('blocks','fill-extrusion','blocks',{'fill-extrusion-color':paint(),'fill-extrusion-height':['case',['boolean',['feature-state','off'],false],1,['get','h']],'fill-extrusion-opacity':1,'fill-extrusion-vertical-gradient':true})
-    add('tram','circle','tram',{'circle-color':'#fff','circle-stroke-color':'#d23b3b','circle-stroke-width':2.5,'circle-radius':4},{minzoom:13.4})
-    add('tramname','symbol','tram',{'text-color':'#a32626','text-halo-color':'#fff','text-halo-width':1.6},{minzoom:14.6,layout:{'text-field':['get','t'],'text-font':['sans-serif'],'text-size':11,'text-offset':[0,1],'text-anchor':'top'}})
-    map.addImage('pill',pill(),{pixelRatio:2,sdf:false,stretchX:[[15,25]],stretchY:[[15,25]],content:[8,6,32,34]})
-    const tag={'text-field':['get','t'],'text-font':['Arial Bold'],'text-size':12,'icon-image':'pill','icon-text-fit':'both','icon-text-fit-padding':[2,4,2,4],'text-offset':[0,-1.6],'symbol-sort-key':['get','n'],'text-padding':5}
-    add('labels','symbol','labels',{'text-color':'#12303a','icon-opacity':.94},{layout:tag})
-    src('saved',starred())
-    add('saved','symbol','saved',{'text-color':'#f0a500','text-halo-color':'#5a3d00','text-halo-width':1},{layout:{'text-field':'★','text-font':['Arial Bold'],'text-size':24,'text-allow-overlap':true,'text-ignore-placement':true}})
-    ready=true;show();fit(home,{duration:0,pitch:0})
-    const ref=new URLSearchParams(location.search).get('ref'),b=D.find(b=>b.id===ref)
-    if(b)pick(b);else if(items.length&&items.length<D.length)fit(around(items));else fit()
+    src('labels',labels());src('saved',starred())
+    map.addImage('pill',pill(P().pill),{pixelRatio:2,sdf:false,stretchX:[[15,25]],stretchY:[[15,25]],content:[8,6,32,34]})
+    for(const [id,type,source,paint,o] of LAYERS)map.addLayer({id,type,source,paint:paint(P()),...o})
+    ready=true;show()
+    const ref=new URLSearchParams(location.search).get('ref'),b=D.find(b=>b.id===ref),part=items.length&&items.length<D.length
+    if(b||part){fit(home,{duration:0,pitch:0});if(b)pick(b);else fit(around(items))}
+    else if(matchMedia('(prefers-reduced-motion:reduce)').matches)fit(home,{duration:0})
+    else{map.jumpTo({center:[-.4105,38.3725],zoom:14.6,pitch:62,bearing:-62});setTimeout(()=>{if(!sel&&!touched)fit(home,{duration:2600})},350)}
     $('map').classList.add('on')
   })
-  const hit=e=>{const r=8,p=e.point;for(const area of [p,[[p.x-r,p.y-r],[p.x+r,p.y+r]]]){const f=map.queryRenderedFeatures(area,{layers:['labels','blocks']}).find(f=>D[f.properties.i].on);if(f)return D[f.properties.i]}}
-  map.on('click',e=>{if(!ready)return;const b=hit(e);if(b){pick(b);b.row.scrollIntoView({block:'nearest'})}})
+  let touched=false
+  for(const e of ['mousedown','touchstart','wheel'])map.on(e,()=>{touched=true})
+  const hit=e=>{const r=8,p=e.point;for(const area of [p,[[p.x-r,p.y-r],[p.x+r,p.y+r]]]){const f=map.queryRenderedFeatures(area,{layers:['labels','names','blocks']}).find(f=>D[f.properties.i].on);if(f)return D[f.properties.i]}}
+  map.on('click',e=>{if(!ready)return;const b=hit(e);if(b){pick(b);if(!small())b.row.scrollIntoView({block:'nearest'})}else if(sel&&small())pick(null)})
   if(matchMedia('(hover:hover)').matches)map.on('mousemove',e=>{if(ready&&!map.isMoving())map.getCanvas().style.cursor=hit(e)?'pointer':''})
 }
 const extras=b=>[[b.pools,T('Pool','Piscina')],[b.tennis,T('Tennis','Tenis')],[b.padel,T('Padel','Pádel')]].filter(x=>x[0]).map(([n,t])=>t+(n>1?' ×'+n:''))
@@ -101,7 +136,9 @@ const around=list=>list.reduce((a,b)=>[[Math.min(a[0][0],b.box[0][0]),Math.min(a
 function show(){
   if(!ready)return
   for(const b of D){const off=!b.on,s=b===sel;if(b.wasOff!==off||b.wasSel!==s){map.setFeatureState({source:'blocks',id:b.i},{off,sel:s});b.wasOff=off;b.wasSel=s}}
-  map.setFilter('labels',['in',['get','i'],['literal',sel?[sel.i]:items.map(b=>b.i)]])
+  const seen=['in',['get','i'],['literal',sel?[sel.i]:items.map(b=>b.i)]]
+  map.setFilter('labels',seen);map.setFilter('names',['all',seen,['!=',['get','name'],''],['<',['get','n'],-70]])
+  const few=sel||items.length<=14;map.setLayerZoomRange('labels',few?0:15.4,24);map.setLayoutProperty('names','visibility',few?'none':'visible')
 }
 // Shortlist: kept in this browser, or read from a shared link (?saved=ref,ref)
 const LIMIT=6,KEY='san-juan-atlas.saved',byId=new Map(D.map(b=>[b.id,b]))
@@ -154,42 +191,64 @@ $('ckeep').onclick=()=>{const all=[...new Set([...saved,...shown])];keep(all);if
 $('cshare').onclick=async()=>{const u=location.origin+location.pathname+'?saved='+shown.join(',');try{await navigator.clipboard.writeText(u);$('cshare').textContent=T('Copied ✓','Copiado ✓')}catch{prompt(T('Copy this link','Copia este enlace'),u)}}
 
 function near(kind,b){return osm[kind].map(([t,...p])=>[t,apart(b.at,p)]).sort((a,b)=>a[1]-b[1])[0]}
+const icon=d=>'<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+d+'</svg>'
+const ICON={year:icon('<path d="M4 20h16M6 20V9l6-4 6 4v11M10 20v-5h4v5"/>'),beach:icon('<path d="M3 13c2 0 2-1.6 4.5-1.6S10 13 12 13s2-1.6 4.5-1.6S19 13 21 13M3 18c2 0 2-1.6 4.5-1.6S10 18 12 18s2-1.6 4.5-1.6S19 18 21 18"/><circle cx="12" cy="6" r="2.4"/>'),floors:icon('<path d="M7 21V3h10v18M4 21h16M10.500 7h3M10.500 11h3M10.500 15h3"/>'),energy:icon('<path d="M13 3 6 13.500h5L10 21l8-11h-5.500z"/>')}
+const folds={near:!small(),energy:false,zone:false}
+// On phones the list and the building card are sheets that are dragged up from the bottom: 0 low, 1 middle, 2 tall
+function sheet(el,stops){
+  const s={at:1,go(i,smooth=true){s.at=i;el.classList.toggle('still',!smooth);el.style.setProperty('--h',stops()[i]+'px');document.documentElement.style.setProperty('--sheet',Math.min(stops()[i],innerHeight*.55)+'px')},
+    bind(grip){let y0,h0,moved,last
+      grip.onpointerdown=e=>{if(!small())return;grip.setPointerCapture(e.pointerId);y0=e.clientY;h0=el.offsetHeight;moved=false;last=[[e.timeStamp,y0]]}
+      grip.onpointermove=e=>{if(y0===undefined)return;const d=y0-e.clientY;if(Math.abs(d)>4)moved=true;if(moved){el.classList.add('still');el.style.setProperty('--h',Math.max(90,Math.min(stops()[2],h0+d))+'px');last=[...last.slice(-4),[e.timeStamp,e.clientY]]}}
+      grip.onpointerup=grip.onpointercancel=e=>{if(y0===undefined)return;y0=undefined;if(!moved)return
+        const [a,b]=[last[0],last.at(-1)],v=(a[1]-b[1])/Math.max(1,b[0]-a[0]),want=el.offsetHeight+v*160
+        s.go(stops().map((h,i)=>[Math.abs(h-want),i]).sort((a,b)=>a[0]-b[0])[0][1])}
+      grip.onclick=()=>{if(!moved&&small())s.go(s.at===2?1:2);moved=false}}}
+  return s
+}
+const listSheet=sheet($('panel'),()=>[104,Math.round(innerHeight*.4),innerHeight-62]),cardSheet=sheet($('info'),()=>[118,Math.min(330,Math.round(innerHeight*.5)),innerHeight-62])
+const level=i=>{if(small())listSheet.go(i)}
 function pick(b,move=true){
   sel=b
   const link=new URL(location.href);link.search=''
   if(b)link.searchParams.set('ref',b.id);else if($('q').value)link.searchParams.set('q',$('q').value)
   try{if(location.protocol!=='file:')history.replaceState(null,'',link)}catch{}
   for(const d of D)d.row.classList.toggle('active',d===b)
-  $('info').hidden=!b;show()
-  if(!b)return
-  const line=(k,label)=>{const [t,m]=near(k,b);return '<li><span>'+label+(t==='Pharmacy'?'':' · '+t)+'</span><strong>'+metres(m)+'</strong></li>'}
-  $('info').innerHTML='<button id="close" aria-label="'+T('Close','Cerrar')+'">×</button><button id="save" aria-pressed="'+saved.includes(b.id)+'">'+saveLabel(b)+'</button><b>'+years(b)+'</b><div class="place">'+(b.name?'<strong>'+b.name+'</strong>':'')+b.addr.join('<br>')+'</div>'
-    +'<div class="facts"><span><strong>'+metres(b.sea)+'</strong>'+T('to the beach','a la playa')+'</span><span><strong>'+(b.h||'?')+'</strong>'+(b.h===1?T('floor','planta'):T('floors','plantas'))+'</span><span><strong>'+(b.n||'–')+'</strong>'+(b.n===1?T('home','vivienda'):b.n?T('homes','viviendas'):kind(b).toLowerCase())+'</span></div>'
-    +(extras(b).length?'<div class="extras">'+extras(b).map(x=>'<span>'+x+'</span>').join('')+'</div>':'')
-    +(b.g?'<div class="energy"><i class="grade" style="background:'+GRADE[b.energy[0]]+'">'+b.energy[0]+'</i><span><strong>'+(b.energy[2]>1?T('Most common energy class','Clase energética más común'):T('Energy class','Clase energética'))+'</strong>'+share(b)+'</span></div>':'<div class="energy"><i class="grade">–</i><span><strong>'+T('Energy class','Clase energética')+'</strong>'+T('no certificate found','sin certificado encontrado')+'</span></div>')
-    +'<ul>'+line('tram',T('Tram','Tranvía'))+line('bus',T('Bus','Autobús'))+line('supermarket',T('Supermarket','Supermercado'))+line('pharmacy',T('Pharmacy','Farmacia'))+line('school',T('School','Colegio'))+'</ul>'
-    +'<div class="zone"><strong>'+T('This census area, ','Esta sección censal, ')+official.year+'</strong><ul>'
-    +(b.rent?'<li><span>'+T('Median rent per month','Alquiler mediano al mes')+'<small>'+T('half between ','la mitad, entre ')+perM(b.rent[1])+T(' and ',' y ')+perM(b.rent[2])+T(' · ',' · ')+b.rent[3]+T(' rented flats',' pisos alquilados')+' · Alicante '+perM(city.rent)+'</small></span><strong>'+perM(b.rent[0])+'</strong></li>':'')
-    +(b.income?'<li><span>'+T('Net income per person','Renta neta por persona')+'<small>'+T('a year','al año')+' · Alicante '+euro(city.income)+'</small></span><strong>'+euro(b.income)+'</strong></li>':'')
-    +'</ul><p>'+T('Rents are from existing contracts in tax returns. Asking prices today are usually higher.','Alquileres de contratos vigentes declarados a Hacienda. Los anuncios actuales suelen pedir más.')+'</p></div>'
+  $('info').hidden=!b;document.body.classList.toggle('picked',!!b);show()
+  if(!b)return level(1)
+  const line=(k,label)=>{const [t,m]=near(k,b);return '<li><span>'+label+(t==='Pharmacy'?'':'<small>'+t+'</small>')+'</span><strong>'+metres(m)+'</strong></li>'}
+  const fact=(icon,value,label)=>'<li>'+icon+'<strong>'+value+'</strong><span>'+label+'</span></li>',fold=(k,title,body)=>'<details data-k="'+k+'"'+(folds[k]?' open':'')+'><summary>'+title+'</summary>'+body+'</details>'
+  const streets=b.name?b.addr:b.addr.slice(1)
+  $('info').innerHTML='<button class="grab" aria-label="'+T('Resize panel','Cambiar tamaño del panel')+'"></button><div class="body"><button id="close" aria-label="'+T('Close','Cerrar')+'">×</button><h2>'+(b.name||b.addr[0])+'</h2>'+(streets.length?'<p class="place">'+streets.join('<br>')+'</p>':'')
+    +'<ul class="facts">'+fact(ICON.year,years(b),T('built','construido'))+fact(ICON.beach,metres(b.sea),T('to the beach','a la playa'))+fact(ICON.floors,b.h||'?',b.h===1?T('floor','planta'):T('floors','plantas'))
+    +fact(ICON.energy,b.g?'<i class="grade" style="background:'+GRADE[b.energy[0]]+'">'+b.energy[0]+'</i>':'–',T('energy','energía'))+'</ul>'
+    +'<p class="tags">'+[homes(b),...extras(b)].map(x=>'<span>'+x+'</span>').join('')+'</p>'
+    +'<div class="acts"><button id="save" aria-pressed="'+saved.includes(b.id)+'">'+saveLabel(b)+'</button><button id="share">'+T('Copy link','Copiar enlace')+'</button><a target="_blank" rel="noopener" href="'+gps(b)+'">Google Maps</a></div>'
+    +fold('near',T('Nearby','Cerca'),'<ul>'+line('tram',T('Tram','Tranvía'))+line('bus',T('Bus','Autobús'))+line('supermarket',T('Supermarket','Supermercado'))+line('pharmacy',T('Pharmacy','Farmacia'))+line('school',T('School','Colegio'))+'</ul><p>'+T('Straight-line distances.','Distancias en línea recta.')+'</p>')
+    +fold('energy',T('Energy class','Clase energética'),b.g?'<ul><li><span>'+(b.energy[2]>1?T('Most common class','Clase más común'):T('Class','Clase'))+'<small>'+share(b)+'</small></span><i class="grade" style="background:'+GRADE[b.energy[0]]+'">'+b.energy[0]+'</i></li></ul><p>'+T('A home in the building can have a different class. Ask for its certificate.','Una vivienda del edificio puede tener otra clase. Pide su certificado.')+'</p>':'<p>'+T('No certificate found for this building.','No hay certificado registrado para este edificio.')+'</p>')
+    +fold('zone',T('Rent and income in the area','Alquiler y renta de la zona'),'<ul>'
+    +(b.rent?'<li><span>'+T('Median rent per month','Alquiler mediano al mes')+'<small>'+T('Half between ','La mitad, entre ')+perM(b.rent[1])+T(' and ',' y ')+perM(b.rent[2])+'. '+T('Alicante city: ','Ciudad de Alicante: ')+perM(city.rent)+'</small></span><strong>'+perM(b.rent[0])+'</strong></li>':'')
+    +(b.income?'<li><span>'+T('Net income per person a year','Renta neta por persona al año')+'<small>'+T('Alicante city: ','Ciudad de Alicante: ')+euro(city.income)+'</small></span><strong>'+euro(b.income)+'</strong></li>':'')
+    +'</ul><p>'+T('Census area, '+official.year+(b.rent?', '+b.rent[3]+' rented flats':'')+'. Rents come from existing contracts in tax returns. Asking prices today are usually higher.','Sección censal, '+official.year+(b.rent?', '+b.rent[3]+' pisos alquilados':'')+'. Alquileres de contratos vigentes declarados a Hacienda. Los anuncios actuales suelen pedir más.')+'</p>')
     +(b.border?'<p>'+T('<strong>Boundary property.</strong> Figures are for the entire site.','<strong>Inmueble en el límite.</strong> Los datos son de toda la parcela.')+'</p>':'')
-    +'<p>'+T('Straight-line distances','Distancias en línea recta')+' · '+b.id+'</p><a target="_blank" rel="noopener" href="'+gps(b)+'">Google Maps ↗</a><a target="_blank" rel="noopener" href="'+cat(b)+'">Catastro ↗</a><button id="share">'+T('Copy link','Copiar enlace')+'</button><a class="tell" target="_blank" rel="noopener" href="'+tell(b)+'">'+T('Know this building? Add heating, pool or name on GitHub ↗','¿Conoces este edificio? Añade calefacción, piscina o nombre en GitHub ↗')+'</a>'
-  $('info').scrollTop=0
+    +'<p class="ref"><a target="_blank" rel="noopener" href="'+cat(b)+'">Catastro '+b.id+'</a><a target="_blank" rel="noopener" href="'+tell(b)+'">'+T('Add or correct something','Añadir o corregir un dato')+'</a></p></div>'
+  $('info').querySelectorAll('details').forEach(d=>d.ontoggle=()=>{folds[d.dataset.k]=d.open;if(d.open&&small()&&cardSheet.at<2&&d.dataset.fresh!==undefined)cardSheet.go(2)})
+  setTimeout(()=>$('info').querySelectorAll('details').forEach(d=>d.dataset.fresh=''),60)
+  cardSheet.bind($('info').querySelector('.grab'));if(small())cardSheet.go(1,false)
+  $('info').querySelector('.body').scrollTop=0
   $('share').onclick=async()=>{try{await navigator.clipboard.writeText(link.href);$('share').textContent=T('Copied ✓','Copiado ✓')}catch{$('share').textContent=T('Copy failed','No se pudo copiar')}}
   $('close').onclick=()=>pick(null)
   $('save').onclick=()=>toggle(b)
-  if(move&&ready){const el=map.getContainer(),small=el.clientWidth<700
-    const card=$('info').offsetHeight,p=small?{top:Math.min(card+20,el.clientHeight*.62),bottom:30,left:20,right:20}:{top:90,bottom:90,left:$('info').offsetWidth+50,right:90}
-    map.fitBounds(b.box,{padding:p,pitch:tilt(),bearing:map.getBearing(),maxZoom:17.4,duration:1100})}
+  if(move&&ready)map.fitBounds(b.box,{padding:small()?{top:120,bottom:sheetHeight()+34,left:30,right:30}:{top:90,bottom:110,left:$('info').offsetWidth+50,right:90},pitch:tilt(),bearing:map.getBearing(),maxZoom:17.2,duration:1100})
 }
 for(const b of D){
   const el=b.row=document.createElement('button');el.id=b.id
-  el.innerHTML='<b></b>'+(b.name?'<strong>'+b.name+'</strong><br>':'')+b.addr.join('<br>')+'<div class="meta">'+homes(b)+' · '+floors(b)+T(' · beach ',' · playa a ')+metres(b.sea)+(b.pools?T(' · pool',' · piscina'):'')+(b.tennis?T(' · tennis',' · tenis'):'')+(b.padel?T(' · padel',' · pádel'):'')+(b.border?T(' · partly in area',' · en el límite'):'')+'</div>'
+  el.innerHTML='<b></b>'+(b.name?'<strong>'+b.name+'</strong>':'')+b.addr.join('<br>')+'<div class="meta">'+homes(b)+' · '+floors(b)+T(' · beach ',' · playa a ')+metres(b.sea)+(b.pools?T(' · pool',' · piscina'):'')+(b.tennis?T(' · tennis',' · tenis'):'')+(b.padel?T(' · padel',' · pádel'):'')+(b.border?T(' · partly in area',' · en el límite'):'')+'</div>'
   el.onclick=()=>pick(b)
 }
 function recolor(){
-  for(const b of D){b.row.style.setProperty('--tone',tone(b));b.row.firstChild.textContent=years(b)}
-  $('legend').innerHTML='<strong>'+MODES[mode].title+'</strong>'+MODES[mode].stops.map(s=>'<span style="--c:'+s[1]+'">'+s[0]+'</span>').join('')
+  for(const b of D){b.row.style.setProperty('--tone',tone(b));b.row.firstChild.textContent=mode==='floors'?floors(b):mode==='year'?years(b):MODES[mode].label(b)}
+  $('legend').innerHTML=MODES[mode].stops.map(s=>'<span style="--c:'+s[1]+'">'+s[0]+'</span>').join('')+'<span class="other" style="--c:var(--other)">'+T('Other buildings','Otros edificios')+'</span>'
   document.querySelectorAll('#color button').forEach(x=>x.setAttribute('aria-pressed',x.value===mode))
   if(ready){map.setPaintProperty('blocks','fill-extrusion-color',paint());map.getSource('labels').setData(labels())}
 }
@@ -204,6 +263,8 @@ function update(){
     &&(b.words.some(w=>terms.every(t=>w.some(x=>/^\d/.test(t)?x===t:x.startsWith(t))))||code.length>6&&norm(b.id).startsWith(code))
   items=D.filter(b=>b.on).sort([byName,(a,b)=>a.sea-b.sea,(a,b)=>b.y-a.y,(a,b)=>a.y-b.y,(a,b)=>b.h-a.h,(a,b)=>(a.g||9)-(b.g||9)][$('sort').selectedIndex])
   $('total').textContent=items.length+(items.length===1?T(' record',' registro'):T(' records',' registros'))
+  const used=['year','kind','floors','extra'].filter(id=>$(id).selectedIndex>0).length+(reach<ANY?1:0)
+  $('filter').dataset.n=used||'';$('apply').textContent=T('Show ','Ver ')+$('total').textContent
   const none=document.createElement('p');none.className='none';none.textContent=T('No matches. Widen the filters or reset them.','Sin resultados. Amplía los filtros o bórralos.')
   $('rows').replaceChildren(...(items.length?items.map(b=>b.row):[none]),more)
   if(sel&&!sel.on)pick(null);else show()
@@ -217,6 +278,13 @@ for(const id of ['year','kind','floors','extra','sort'])$(id).onchange=update
 document.querySelectorAll('#color button').forEach(x=>x.onclick=()=>{mode=x.value;recolor();show()})
 $('reset').onclick=()=>{$('q').value='';for(const id of ['year','kind','floors','extra','sort'])$(id).selectedIndex=0;$('reach').value=ANY;update();pick(null);fit()}
 $('plus').onclick=()=>map?.zoomIn({duration:350});$('minus').onclick=()=>map?.zoomOut({duration:350});$('all').onclick=()=>{pick(null);fit()}
+listSheet.bind($('grab'))
+$('filter').onclick=()=>{if(sel)pick(null);document.body.classList.add('filtering');$('apply').focus({preventScroll:true})}
+$('apply').onclick=$('shade').onclick=()=>{document.body.classList.remove('filtering');if(items.length&&items.length<D.length)fit(around(items));else fit()}
+addEventListener('keydown',e=>{if(e.key==='Escape'){if(document.body.classList.contains('filtering'))$('apply').click();else if(sel&&!$('compare').open)pick(null)}})
+$('q').addEventListener('focus',()=>{if(small()){if(sel)pick(null);level(1)}})
+$('theme').onclick=()=>{const t=dark()?'light':'dark';document.documentElement.dataset.theme=t;try{localStorage.setItem('san-juan-atlas.theme',t)}catch{};if(ready)dress()}
+addEventListener('resize',()=>{if(small())(sel?cardSheet:listSheet).go((sel?cardSheet:listSheet).at,false)})
 $('mode').onclick=()=>{flat=!flat;$('mode').textContent=flat?'3D':'2D';map?.easeTo({pitch:tilt(),bearing:0,duration:700})}
 // Links can preset filters, for example ?year=2015&reach=500&floors=8-99&color=beach
 const preset=new URLSearchParams(location.search)
@@ -224,6 +292,6 @@ $('q').value=preset.get('q')||''
 for(const id of ['year','floors','extra']){const v=preset.get(id);if(v&&[...$(id).options].some(o=>o.value===v))$(id).value=v}
 if(+preset.get('reach')>=200)$('reach').value=preset.get('reach')
 if(MODES[preset.get('color')])mode=preset.get('color')
-recolor();update();keep(saved)
+recolor();update();keep(saved);level(1)
 if(shared.length)compare(shared,true)
 try{start()}catch(e){console.warn(e);$('map').innerHTML='<p class="nomap">'+T('This browser cannot draw the 3D map. The list and filters still work.','Este navegador no puede mostrar el mapa 3D. La lista y los filtros sí funcionan.')+'</p>'}
