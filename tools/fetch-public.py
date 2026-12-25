@@ -29,19 +29,18 @@ def energy():
     df[['id','ref','REGISTRO','TIPO_REGISTRO','USO_EDIFICIO','VALIDO_HASTA','CONSUMO_EP_LETRA','CONSUMO_EP_VALOR','EMISIONES_CO2_LETRA']].drop(columns='ref').assign(unit=pd.factorize(df.ref)[0]).to_csv('data/raw-energy.csv',index=False)
 
 def income():
-    for t in(30656,30824,30833,30842):
+    for t in(30824,30833,30842,30851,30860,30869):
         try:
             x=get(f'https://www.ine.es/jaxiT3/files/t/csv_bdsc/{t}.csv').content.decode('utf-8-sig','replace')
-            i=x.find('03014 ');print(t,x[:200].replace('\n',' | '),'ALICANTE' if i>=0 else '-')
-            if i>=0:
-                l=x.splitlines();k=[l[0]]+[a for a in l[1:] if a.startswith('03014 ')];print(len(k));print('\n'.join(k[:3]+[a for a in k if ';03014' in a][:4]))
-                yrs=sorted({a.split(';')[-2] for a in k[1:]});print(yrs)
-                open('data/raw-income.csv','w').write('\n'.join([k[0]]+[a for a in k[1:] if a.split(';')[-2] in yrs[-2:]]));return
-        except Exception as e:print(t,e)
+            l=x.splitlines();print(t,l[1][:80]);k=[a for a in l[1:] if a.startswith('03014 ')]
+            if k:
+                print(len(k));print('\n'.join([l[0]]+k[:12]));yrs=sorted({a.split(';')[-2] for a in k});print(yrs)
+                open('data/raw-income.csv','w').write('\n'.join([l[0]]+[a for a in k if a.split(';')[-2] in yrs[-2:]]));return
+        except Exception as e:print(t,repr(e))
 
 def sections():
     import geopandas as gpd
-    for y in(2026,2025,2024,2023):
+    for y in(2022,2021):
         for u in(f'https://www.ine.es/prodyser/cartografia/seccionado_{y}.zip',):
             try:
                 open('/tmp/s.zip','wb').write(get(u).content);z=zipfile.ZipFile('/tmp/s.zip');shp=[n for n in z.namelist() if n.endswith('.shp')];print(shp)
@@ -53,15 +52,11 @@ def sections():
             except Exception as e:print(y,repr(e)[:300])
 
 def rent():
-    for u in('https://www.mivau.gob.es/vivienda/alquila-bien-es-tu-derecho/serpavi',):
-        h=get(u).text;L=sorted(set(re.findall(r'(?:href|src)="([^"]+)"',h)));print('\n'.join(x for x in L if re.search(r'xlsx?|zip|csv|serpavi|alquiler',x,re.I)))
-        for x in L:
-            if re.search(r'\.(xlsx|zip|csv)$',x,re.I):
-                x=requests.compat.urljoin(u,x)
-                if not re.search('serpavi|bd|alquiler',x,re.I):continue
-                c=get(x).content
-                if x.endswith('xlsx'):
-                    e=pd.ExcelFile(io.BytesIO(c))
-                    for s in e.sheet_names:
-                        d=e.parse(s,header=None,nrows=4,dtype=str);print(s,d.shape);print(d.iloc[:,:25].to_string()[:1500])
-for f in(energy,income,sections,rent):step(f)
+    u='https://cdn.mivau.gob.es/portal-web-mivau/vivienda/serpavi/2026-03_09_bd_SERPAVI_2011-2024%20-%20DEFINITIVO%20WEB_v2.xlsx'
+    e=pd.ExcelFile(io.BytesIO(get(u).content));print(e.sheet_names)
+    m=pd.read_excel(e,e.sheet_names[0],header=None,dtype=str);print(m.fillna('').agg(' | '.join,axis=1).str.cat(sep='\n')[:7000])
+    for n in e.sheet_names[1:]:
+        if not re.search('secc|munic|distr',n,re.I):continue
+        d=pd.read_excel(e,n,dtype=str);key=[x for x in d.columns if d[x].astype(str).str.startswith('03014').any()][:1];print(n,d.shape,list(d.columns[:8]),key)
+        d=d[d[key[0]].astype(str).str.startswith('03014')];cols=[x for x in d.columns if re.search(r'_(22|23|24)$',x)];d[[*d.columns[:6],*[x for x in cols if x not in d.columns[:6]]]].to_csv('data/raw-rent-'+re.sub(r'\W','',n)+'.csv',index=False)
+for f in(income,sections,rent):step(f)
