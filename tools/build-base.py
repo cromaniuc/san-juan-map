@@ -59,11 +59,12 @@ sizes={}
 for k,l in area.items():
     g=unary_union(l) if k!='pool' else None
     for p in (polys(g.intersection(frame).simplify(.8)) if g else [p for q in l for p in polys(q.intersection(frame).simplify(.3))]):
-        if p.area>((12 if k=='pool' else 40) if p.intersects(near) else 900):out[k].append(ring(p))
+        if p.area>((12 if k=='pool' else 40) if p.intersects(near) else 900) and p.intersects(near.buffer(2500)):out[k].append(ring(p))
 out['old']=[[round(f),*ring(p)] for f,p in out['old']]
 def tidy(l,tol):
     g=linemerge(unary_union(l)) if len(l)>1 else l[0];return [x.simplify(tol) for x in lines(g.intersection(frame)) if x.length>(12 if x.intersects(near) else 90)]
-out['street']=[[c,n,*map(lambda x:flat(x.coords),tidy(l,.8))] for (c,n),l in sorted(road.items()) if tidy(l,.8)]
+mid=near.buffer(700);got={k:[x for x in tidy(l,.8) if k[0]<3 or x.intersects(mid)] for k,l in sorted(road.items())}
+out['street']=[[c,n,*[flat(x.coords) for x in l]] for (c,n),l in got.items() if l]
 out['tram']=[flat(x.coords) for x in tidy(out['tram'],1)]
 c=linemerge(coast);c=max(lines(c),key=lambda x:x.length);print('coast',c.length,c.coords[0],c.coords[-1],frame.bounds)
 # beyond the data the coast is only sketched, so the sea has no visible edge
