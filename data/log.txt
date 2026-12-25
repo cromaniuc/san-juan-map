@@ -1,5 +1,5 @@
 367 buildings
 
 ===== osm
-https://overpass-api.de/api/interpreter 200 499301
-{'timestamp_osm_base': '2026-12-25T17:53:51Z', 'copyright': 'The data included in this document is from www.openstreetmap.org. The data is made available under ODbL.'} 507
+https://overpass-api.de/api/interpreter 200 5233715
+{'timestamp_osm_base': '2026-12-25T18:04:06Z', 'copyright': 'The data included in this document is from www.openstreetmap.org. The data is made available under ODbL.'} 5188
